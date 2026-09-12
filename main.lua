@@ -1,4 +1,4 @@
-local Tree = require("tree")
+local PolyTrees = require("polytrees")
 
 local palettes = {
   {name="Spring", color={0.26,0.62,0.18,1}, shape="round", width=45,height=52,sectors=11,rings=3},
@@ -36,13 +36,10 @@ local titleFont, labelFont, smallFont
 local captureRequested = os.getenv("TREES_CAPTURE") ~= nil
 local captureQueued = false
 local captureFrames = 0
-local elapsed = 0
 local pixelMode = os.getenv("TREES_PIXEL") ~= nil
 local pixelScale = 3
 local pixelCanvas
-local windEnabled = os.getenv("TREES_NO_WIND") == nil
-local windStrength = 3.2
-local windShader
+local renderer
 
 local function screenshotName()
   return "procedural-trees-" .. os.date("%Y%m%d-%H%M%S") .. ".png"
@@ -52,7 +49,7 @@ local function rebuildTrees()
   trees = {}
   for index = 1, 24 do
     local preset = palettes[index]
-    trees[index] = Tree.new({
+    trees[index] = PolyTrees.new({
       seed = 1709 + index * 103 + seedOffset,
       name = preset.name,
       color = preset.color,
@@ -85,12 +82,14 @@ function love.load()
   love.graphics.setLineStyle("smooth")
   love.graphics.setDefaultFilter("linear", "linear")
   makeFonts()
-  local ok, shader = pcall(love.graphics.newShader, "wind.glsl")
-  if ok then
-    windShader = shader
-  else
-    windEnabled = false
-    print("Wind shader unavailable: " .. tostring(shader))
+  renderer = PolyTrees.newRenderer({
+    windEnabled = os.getenv("TREES_NO_WIND") == nil,
+    windStrength = 3.2,
+    pixelMode = pixelMode,
+    pixelGrid = pixelScale,
+  })
+  if renderer.shaderError then
+    print("Wind shader unavailable: " .. renderer.shaderError)
   end
   rebuildTrees()
 end
@@ -147,17 +146,18 @@ function love.keypressed(key)
     love.graphics.captureScreenshot(screenshotName())
   elseif key == "p" then
     pixelMode = not pixelMode
-  elseif key == "w" and windShader then
-    windEnabled = not windEnabled
+    renderer:setPixelMode(pixelMode)
+  elseif key == "w" then
+    renderer:toggleWind()
   elseif key == "[" then
-    windStrength = math.max(0, windStrength - 0.8)
+    renderer:setWindStrength(renderer.windStrength - 0.8)
   elseif key == "]" then
-    windStrength = math.min(12, windStrength + 0.8)
+    renderer:setWindStrength(renderer.windStrength + 0.8)
   end
 end
 
 function love.update(dt)
-  elapsed = elapsed + dt
+  renderer:update(dt)
   if captureQueued then
     captureFrames = captureFrames + 1
     if captureFrames >= 120 then love.event.quit() end
@@ -170,26 +170,17 @@ local function drawHeader(width)
   love.graphics.print("LOW-POLY ARBORETUM", 34, 25)
   love.graphics.setFont(smallFont)
   love.graphics.setColor(0.30, 0.34, 0.31, 1)
-  local renderer = pixelMode and "PIXEL" or "VECTOR"
-  local wind = windEnabled and string.format("WIND %.1f", windStrength) or "WIND OFF"
+  local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
+  local wind = renderer.windEnabled
+    and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
   love.graphics.print("SPACE regenerate  ·  P render  ·  W wind  ·  [ ] strength  ·  S screenshot", 36, 59)
   love.graphics.setColor(0.12, 0.38, 0.30, 1)
-  love.graphics.printf(renderer .. "  ·  " .. wind, 0, 31, width - 35, "right")
+  love.graphics.printf(rendererLabel .. "  ·  " .. wind, 0, 31, width - 35, "right")
   love.graphics.setColor(0.17, 0.32, 0.27, 0.18)
   love.graphics.rectangle("fill", 34, 83, width - 68, 1)
 end
 
 local function drawGallery()
-  local rendering = {
-    -- LÖVE's immediate polygon batches are not dependable when a custom
-    -- position shader targets a downscaled Canvas. Pixel mode uses snapped
-    -- canopy displacement; vector mode keeps the articulated vertex shader.
-    windShader = windEnabled and not pixelMode and windShader or nil,
-    pixelWind = windEnabled and pixelMode,
-    pixelGrid = pixelScale,
-    windStrength = windStrength,
-    elapsed = elapsed,
-  }
   for index, tree in ipairs(trees) do
     local box = layout[index]
     local fitScale = math.min(1, box.height * 0.78 / (145 * tree.scale))
@@ -198,7 +189,10 @@ local function drawGallery()
       love.graphics.rectangle("fill", box.left + 5, box.top + 4,
         box.width - 10, box.height - 8, 12, 12)
     end
-    tree:draw(box.x, box.groundY, selected == index, fitScale, rendering)
+    renderer:draw(tree, box.x, box.groundY, {
+      selected = selected == index,
+      scale = fitScale,
+    })
   end
 end
 

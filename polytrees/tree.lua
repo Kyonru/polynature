@@ -1,3 +1,5 @@
+local Options = require("polytrees.options")
+
 local Tree = {}
 Tree.__index = Tree
 
@@ -348,6 +350,7 @@ local function makeWood(rng, tree, options)
 end
 
 function Tree.new(options)
+  options = Options.normalize(options)
   local self = setmetatable({}, Tree)
   local rng = love.math.newRandomGenerator(options.seed)
   self.seed = options.seed
