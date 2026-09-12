@@ -6,6 +6,8 @@ mesh of colored triangles; trunks, branches, and soft shadows are procedural too
 There are no image assets. An optional vertex shader bends only the canopy,
 giving leaves and bushes a layered breeze-and-gust motion while trunks remain
 rooted. Pixel mode uses grid-snapped canopy motion so animated edges stay crisp.
+Trees alternate between slender classic trunks and wider, multi-fork faceted
+trunks; triangulated joint caps keep every generated limb visibly connected.
 
 ## Run
 

@@ -69,6 +69,7 @@ local function rebuildTrees()
       arrangement = preset.arrangement,
       lobeShape = preset.lobeShape,
       canopyLift = preset.canopyLift,
+      trunkStyle = preset.trunkStyle or (index % 3 == 0 and "forked" or "classic"),
     })
   end
 end
@@ -217,7 +218,8 @@ local function drawInterface(width)
     love.graphics.rectangle("fill", width - 212, 23, 178, 48, 9, 9)
     love.graphics.setColor(0.93, 0.95, 0.91, 1)
     love.graphics.setFont(smallFont)
-    love.graphics.printf(string.format("%s\nseed %d", tree.name, tree.seed),
+    love.graphics.printf(string.format("%s · %s trunk\nseed %d",
+      tree.name, tree.trunkStyle, tree.seed),
       width - 202, 31, 158, "center")
   end
 end

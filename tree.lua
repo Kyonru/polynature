@@ -212,16 +212,139 @@ local function makeCanopies(rng, options)
   return canopies
 end
 
-local function branchPolygon(x1, y1, x2, y2, width1, width2)
+local function segmentCorners(x1, y1, x2, y2, width1, width2)
   local dx, dy = x2 - x1, y2 - y1
   local length = math.max(1, math.sqrt(dx * dx + dy * dy))
   local nx, ny = -dy / length, dx / length
-  return {
-    x1 + nx * width1, y1 + ny * width1,
-    x2 + nx * width2, y2 + ny * width2,
-    x2 - nx * width2, y2 - ny * width2,
-    x1 - nx * width1, y1 - ny * width1,
+  return
+    point(x1 + nx * width1, y1 + ny * width1),
+    point(x1 - nx * width1, y1 - ny * width1),
+    point(x2 + nx * width2, y2 + ny * width2),
+    point(x2 - nx * width2, y2 - ny * width2)
+end
+
+local function addWoodFacet(facets, a, b, c, color)
+  facets[#facets + 1] = {
+    points = {a.x, a.y, b.x, b.y, c.x, c.y},
+    color = color,
   }
+end
+
+local function addWoodSegment(facets, x1, y1, x2, y2, width1, width2,
+    color, flip)
+  local nearLeft, nearRight, farLeft, farRight =
+    segmentCorners(x1, y1, x2, y2, width1, width2)
+  if flip then
+    addWoodFacet(facets, nearLeft, nearRight, farRight, shade(color, 0.15))
+    addWoodFacet(facets, nearLeft, farRight, farLeft, shade(color, -0.17))
+  else
+    addWoodFacet(facets, nearLeft, nearRight, farLeft, shade(color, 0.18))
+    addWoodFacet(facets, nearRight, farRight, farLeft, shade(color, -0.19))
+  end
+end
+
+local function addWoodJoint(facets, x, y, radius, color)
+  local center = point(x, y)
+  local left = point(x - radius, y)
+  local top = point(x, y - radius * 0.82)
+  local right = point(x + radius, y)
+  local bottom = point(x, y + radius * 0.82)
+  addWoodFacet(facets, center, left, top, shade(color, 0.16))
+  addWoodFacet(facets, center, top, right, shade(color, 0.05))
+  addWoodFacet(facets, center, right, bottom, shade(color, -0.19))
+  addWoodFacet(facets, center, bottom, left, shade(color, -0.07))
+end
+
+local function addRoots(facets, tree, spread)
+  local width = tree.trunkWidth
+  addWoodFacet(facets, point(-width * 0.15, -4), point(-width * spread, 2),
+    point(width * 0.12, 1), shade(tree.trunkColor, 0.08))
+  addWoodFacet(facets, point(width * 0.05, -5), point(width * spread * 0.94, 2),
+    point(-width * 0.10, 1), shade(tree.trunkColor, -0.20))
+end
+
+local function makeForkedWood(rng, tree, options)
+  local facets = {}
+  local width = tree.trunkWidth
+  local height = tree.trunkHeight
+  local lowerX = rng:random(-4, 4)
+  local lowerY = -height * rng:random(32, 42) / 100
+  local forkX = tree.lean + rng:random(-3, 3)
+  local forkY = -height * rng:random(66, 75) / 100
+
+  -- Low triangular root planes replace the old horizontal "feet" and make
+  -- the base feel like the widest part of a single tapering silhouette.
+  addRoots(facets, tree, 1.55)
+
+  -- Forks are generated first so the central trunk planes overlap their
+  -- bases, visually welding every limb into one continuous piece of wood.
+  local branchCount = options.branches or 3
+  for index = 1, branchCount do
+    local side = index % 2 == 0 and 1 or -1
+    local startAmount = 0.48 + index * 0.075
+    local startY = -height * math.min(startAmount, 0.76)
+    local startX = mix(lowerX, forkX,
+      clamp((startY - lowerY) / (forkY - lowerY), 0, 1))
+    local endX = tree.lean + side * options.width * rng:random(30, 49) / 100
+    local endY = tree.canopyY + options.height * rng:random(10, 36) / 100
+    local elbowX = mix(startX, endX, 0.48) + side * rng:random(2, 7)
+    local elbowY = mix(startY, endY, 0.48) + rng:random(-4, 3)
+    addWoodSegment(facets, startX, startY, elbowX, elbowY,
+      width * 0.35, width * 0.20, tree.trunkColor, index % 2 == 0)
+    addWoodSegment(facets, elbowX, elbowY, endX, endY,
+      width * 0.21, width * 0.055, tree.trunkColor, index % 2 ~= 0)
+    addWoodJoint(facets, elbowX, elbowY, width * 0.22, tree.trunkColor)
+  end
+
+  addWoodSegment(facets, 0, 0, lowerX, lowerY,
+    width, width * 0.68, tree.trunkColor, false)
+  addWoodSegment(facets, lowerX, lowerY, forkX, forkY,
+    width * 0.70, width * 0.43, tree.trunkColor, true)
+  addWoodSegment(facets, forkX, forkY, tree.lean, tree.canopyY + options.height * 0.04,
+    width * 0.44, width * 0.07, tree.trunkColor, false)
+  addWoodJoint(facets, lowerX, lowerY, width * 0.70, tree.trunkColor)
+  addWoodJoint(facets, forkX, forkY, width * 0.46, tree.trunkColor)
+  return facets
+end
+
+local function makeClassicWood(rng, tree, options)
+  local facets = {}
+  local width = tree.trunkWidth
+  local height = tree.trunkHeight
+  local bendX = tree.lean * 0.35 + rng:random(-2, 2)
+  local bendY = -height * rng:random(43, 53) / 100
+  local topX = tree.lean
+  local topY = tree.canopyY + options.height * 0.17
+
+  -- A quieter trunk type: one readable taper with only a couple of forks.
+  -- Branches are laid down first and then covered by the trunk and joint cap.
+  local branchCount = math.min(options.branches or 2, 2)
+  for index = 1, branchCount do
+    local side = index % 2 == 0 and 1 or -1
+    local amount = 0.63 + index * 0.09
+    local startX = mix(bendX, topX, amount)
+    local startY = mix(bendY, topY, amount)
+    local endX = topX + side * options.width * rng:random(30, 43) / 100
+    local endY = tree.canopyY + options.height * rng:random(18, 38) / 100
+    addWoodSegment(facets, startX, startY, endX, endY,
+      width * 0.27, width * 0.055, tree.trunkColor, index % 2 == 0)
+    addWoodJoint(facets, startX, startY, width * 0.29, tree.trunkColor)
+  end
+
+  addRoots(facets, tree, 1.18)
+  addWoodSegment(facets, 0, 0, bendX, bendY,
+    width * 0.78, width * 0.48, tree.trunkColor, false)
+  addWoodSegment(facets, bendX, bendY, topX, topY,
+    width * 0.50, width * 0.075, tree.trunkColor, true)
+  addWoodJoint(facets, bendX, bendY, width * 0.51, tree.trunkColor)
+  return facets
+end
+
+local function makeWood(rng, tree, options)
+  if tree.trunkStyle == "forked" then
+    return makeForkedWood(rng, tree, options)
+  end
+  return makeClassicWood(rng, tree, options)
 end
 
 function Tree.new(options)
@@ -229,6 +352,7 @@ function Tree.new(options)
   local rng = love.math.newRandomGenerator(options.seed)
   self.seed = options.seed
   self.name = options.name
+  self.trunkStyle = options.trunkStyle or "classic"
   self.scale = options.scale or 1
   self.lean = rng:random(-5, 5)
   self.trunkHeight = options.trunkHeight or rng:random(62, 78)
@@ -236,74 +360,8 @@ function Tree.new(options)
   self.trunkColor = options.trunkColor or {0.32, 0.18, 0.09, 1}
   self.canopyY = -self.trunkHeight - (options.canopyLift or 5)
   self.canopies = makeCanopies(rng, options)
-  self.trunk = {
-    midX = self.lean * 0.30 + rng:random(-3, 3),
-    midY = -self.trunkHeight * rng:random(43, 54) / 100,
-    baseLeft = -self.trunkWidth * rng:random(82, 105) / 100,
-    baseRight = self.trunkWidth * rng:random(78, 102) / 100,
-  }
-  self.roots = {
-    left = {-self.trunkWidth * 0.22, -5, -self.trunkWidth * 1.95, 2,
-      -self.trunkWidth * 0.40, 2},
-    right = {self.trunkWidth * 0.12, -5, self.trunkWidth * 2.10, 2,
-      self.trunkWidth * 0.36, 2},
-  }
-  self.branches = {}
-  local branchCount = options.branches or 3
-  for index = 1, branchCount do
-    local side = index % 2 == 0 and 1 or -1
-    local startY = -self.trunkHeight * (0.50 + index * 0.075)
-    local startX = self.trunk.midX * (-startY / -self.trunk.midY)
-    local endX = self.lean + side * options.width * rng:random(28, 52) / 100
-    local endY = self.canopyY + options.height * rng:random(12, 40) / 100
-    self.branches[#self.branches + 1] = {
-      points = branchPolygon(
-        startX, startY, endX, endY,
-        self.trunkWidth * rng:random(27, 38) / 100,
-        self.trunkWidth * rng:random(8, 14) / 100
-      ),
-      color = shade(self.trunkColor, index % 2 == 0 and 0.08 or -0.12),
-    }
-  end
+  self.wood = makeWood(rng, self, options)
   return self
-end
-
-local function drawTrunk(self)
-  local trunk = self.trunk
-  local midHalfWidth = self.trunkWidth * 0.53
-  local topHalfWidth = self.trunkWidth * 0.27
-
-  love.graphics.setColor(shade(self.trunkColor, -0.22))
-  love.graphics.polygon("fill", self.roots.right)
-  love.graphics.setColor(shade(self.trunkColor, -0.05))
-  love.graphics.polygon("fill", self.roots.left)
-
-  -- Two bent segments and four tonal planes make the trunk share the same
-  -- faceted construction as the crown instead of reading as a flat rectangle.
-  love.graphics.setColor(shade(self.trunkColor, -0.19))
-  love.graphics.polygon("fill",
-    0, 0,
-    trunk.baseRight, 0,
-    trunk.midX + midHalfWidth, trunk.midY,
-    trunk.midX, trunk.midY)
-  love.graphics.setColor(shade(self.trunkColor, 0.15))
-  love.graphics.polygon("fill",
-    trunk.baseLeft, 0,
-    0, 0,
-    trunk.midX, trunk.midY,
-    trunk.midX - midHalfWidth, trunk.midY)
-  love.graphics.setColor(shade(self.trunkColor, -0.10))
-  love.graphics.polygon("fill",
-    trunk.midX, trunk.midY,
-    trunk.midX + midHalfWidth, trunk.midY,
-    self.lean + topHalfWidth, -self.trunkHeight,
-    self.lean, -self.trunkHeight)
-  love.graphics.setColor(shade(self.trunkColor, 0.20))
-  love.graphics.polygon("fill",
-    trunk.midX - midHalfWidth, trunk.midY,
-    trunk.midX, trunk.midY,
-    self.lean, -self.trunkHeight,
-    self.lean - topHalfWidth, -self.trunkHeight)
 end
 
 local function drawSoftShadow(width)
@@ -321,13 +379,11 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
 
   drawSoftShadow(31)
 
-  for _, branch in ipairs(self.branches) do
-    love.graphics.setColor(branch.color)
-    love.graphics.polygon("fill", branch.points)
-  end
-
   local trunkTopX = self.lean
-  drawTrunk(self)
+  for _, facet in ipairs(self.wood) do
+    love.graphics.setColor(facet.color)
+    love.graphics.polygon("fill", facet.points)
+  end
 
   love.graphics.push()
   love.graphics.translate(trunkTopX, self.canopyY)
