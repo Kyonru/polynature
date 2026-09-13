@@ -1,33 +1,137 @@
 local PolyTrees = require("polytrees")
 
-local palettes = {
+local overview = {
   {name="Spring", color={0.26,0.62,0.18,1}, shape="round", width=45,height=52,sectors=11,rings=3},
   {name="Citrus", color={0.88,0.34,0.045,1}, shape="pear", arrangement="clustered",width=48,height=53,sectors=9,rings=2},
   {name="Crimson", color={0.61,0.10,0.18,1}, shape="column",width=37,height=60,sectors=9,rings=3},
   {name="Golden", color={0.94,0.58,0.02,1}, shape="wild",arrangement="clustered",width=43,height=44,sectors=8,rings=2},
   {name="Blossom", color={0.83,0.45,0.66,1}, shape="windswept",width=59,height=34,sectors=10,rings=2},
   {name="Midnight", color={0.25,0.12,0.33,1}, shape="broad",width=50,height=50,sectors=8,rings=2,trunkWidth=13},
-  {name="Rose", color={0.86,0.40,0.60,1}, shape="droop",width=49,height=48,sectors=9,rings=2},
-  {name="Moss", color={0.35,0.47,0.10,1}, shape="umbrella",arrangement="clustered",width=57,height=44,sectors=9,rings=2,trunkWidth=12},
-  {name="Ember", color={0.66,0.23,0.06,1}, shape="broad",width=52,height=46,sectors=8,rings=2},
-  {name="Lavender", color={0.30,0.37,0.78,1}, shape="wild",arrangement="clustered",width=52,height=48,sectors=8,rings=2},
-  {name="Candy", color={0.81,0.35,0.66,1}, shape="droop",width=45,height=56,sectors=8,rings=2},
-  {name="Honey", color={0.84,0.56,0.16,1}, shape="pear",width=45,height=51,sectors=8,rings=2},
-  {name="Flame", color={0.96,0.30,0.025,1}, shape="wild",arrangement="clustered",width=51,height=55,sectors=8,rings=2},
-  {name="Lime", color={0.42,0.69,0.18,1}, shape="broad",width=52,height=48,sectors=7,rings=2,trunkColor={0.28,0.29,0.30,1}},
-  {name="Copper", color={0.50,0.18,0.09,1}, shape="round",arrangement="clustered",width=45,height=51,sectors=8,rings=2},
-  {name="Harvest", color={0.45,0.48,0.08,1}, shape="wild",width=48,height=51,sectors=9,rings=3},
   {name="Cypress", color={0.27,0.36,0.12,1}, shape="conifer",arrangement="tiered",width=35,height=63,sectors=8,rings=2,trunkHeight=58},
   {name="Boxwood", color={0.22,0.38,0.10,1}, shape="broad",arrangement="clustered",width=59,height=29,sectors=8,rings=2,trunkHeight=18,trunkWidth=9,branches=1,canopyLift=0},
-  {name="Bonfire", color={0.89,0.29,0.025,1}, shape="wild",arrangement="clustered",width=52,height=50,sectors=7,rings=2},
-  {name="Plum", color={0.34,0.18,0.31,1}, shape="umbrella",arrangement="clustered",width=55,height=42,sectors=8,rings=2},
-  {name="Wisteria", color={0.42,0.42,0.78,1}, shape="droop",arrangement="clustered",width=59,height=42,sectors=8,rings=2},
-  {name="Olive", color={0.34,0.40,0.09,1}, shape="windswept",width=62,height=38,sectors=9,rings=2,trunkWidth=12},
-  {name="Tangerine", color={0.93,0.37,0.02,1}, shape="broad",arrangement="clustered",width=50,height=45,sectors=7,rings=2},
-  {name="Azure", color={0.05,0.50,0.68,1}, shape="droop",arrangement="clustered",width=55,height=45,sectors=8,rings=2,trunkColor={0.25,0.20,0.19,1}},
+  {kind="bush",name="Fern",color={0.22,0.48,0.11,1},width=82,height=42,lobes=4},
+  {kind="bush",name="Berry",color={0.38,0.53,0.10,1},width=76,height=47,lobes=5},
+  {kind="bush",name="Heather",color={0.47,0.25,0.45,1},width=72,height=44,lobes=3},
+  {kind="bush",name="Golden shrub",color={0.65,0.57,0.10,1},width=85,height=39,lobes=4},
+  {kind="flower",name="Poppy",color={0.93,0.12,0.18,1},centerColor={0.18,0.10,0.11,1},
+    flowers=1,bloomSize=28,height=76,style="tulip"},
+  {kind="flower",name="Aster",color={0.48,0.35,0.82,1},centerColor={0.96,0.65,0.08,1},
+    petals=11,flowers=1,bloomSize=28,height=72,style="star"},
+  {kind="flower",name="Sun bloom",color={0.96,0.48,0.04,1},centerColor={1.0,0.70,0.12,1},
+    flowers=1,bloomSize=27,height=70,style="lotus"},
+  {kind="flower",name="Wild rose",color={0.92,0.43,0.58,1},centerColor={0.98,0.74,0.12,1},
+    petals=7,flowers=2,bloomSize=20,style="daisy"},
+  {kind="rock",name="River stone",color={0.24,0.26,0.27,1},width=78,height=42,sectors=7},
+  {kind="rock",name="Standing rock",color={0.20,0.22,0.23,1},width=52,height=65,sectors=7},
+  {kind="rock",name="Rock cluster",color={0.28,0.30,0.30,1},width=90,height=54,pieces=7,sectors=7},
+  {kind="rock",name="Warm granite",color={0.39,0.31,0.27,1},width=84,height=45,pieces=3,sectors=8},
+  {kind="mineral",name="Quartz",color={0.72,0.79,0.85,1},baseColor={0.38,0.39,0.39,1},crystals=4,style="prism"},
+  {kind="mineral",name="Amethyst",color={0.48,0.22,0.67,1},baseColor={0.31,0.27,0.34,1},crystals=5},
+  {kind="mineral",name="Citrine",color={0.92,0.58,0.10,1},baseColor={0.39,0.34,0.25,1},crystals=4,style="pointed"},
+  {kind="mineral",name="Azurite",color={0.08,0.44,0.75,1},baseColor={0.22,0.29,0.34,1},crystals=6,style="diamond"},
+}
+
+local colors = {
+  {0.24,0.58,0.16,1},{0.56,0.68,0.14,1},{0.91,0.43,0.04,1},
+  {0.69,0.14,0.20,1},{0.76,0.36,0.62,1},{0.34,0.31,0.72,1},
+  {0.12,0.48,0.55,1},{0.31,0.22,0.36,1},
+}
+
+local function treePresets()
+  local result={}
+  local shapes={"round","umbrella","column","pear","wild","broad","droop","conifer","windswept"}
+  for index=1,24 do
+    local shape=shapes[(index-1)%#shapes+1]
+    local arrangement=nil
+    if index%8==0 then arrangement="tiered"
+    elseif index%5==0 then arrangement="clustered" end
+    result[index]={kind="tree",name=shape:gsub("^%l",string.upper).." "..index,
+      color=colors[(index-1)%#colors+1],shape=shape,arrangement=arrangement,
+      lobeShape=index%2==0 and "wild" or "broad",
+      width=36+(index*11)%29,height=38+(index*7)%29,
+      sectors=7+index%6,rings=2+index%2,trunkHeight=48+(index*9)%35,
+      trunkWidth=7+index%6,branches=1+index%4,
+      trunkStyle=index%3==0 and "forked" or "classic"}
+  end
+  return result
+end
+
+local function bushPresets()
+  local result={}
+  for index=1,24 do
+    result[index]={kind="bush",name="Shrub "..index,
+      color=colors[(index+1)%#colors+1],width=58+(index*13)%40,
+      height=29+(index*7)%27,lobes=1+(index-1)%5,sectors=6+index%7,
+      stemWidth=1.2+(index%5)*0.45,shadow=index%8~=0,
+      stemColor={0.27,0.20,0.10,1}}
+  end
+  return result
+end
+
+local function flowerPresets()
+  local result={}
+  local styles={"daisy","star","lotus","tulip"}
+  local centers={{0.98,0.70,0.08,1},{0.25,0.11,0.06,1},{0.92,0.88,0.42,1}}
+  for index=1,24 do
+    local style=styles[(index-1)%#styles+1]
+    result[index]={kind="flower",name=style:gsub("^%l",string.upper).." "..index,
+      style=style,color=colors[(index+2)%#colors+1],
+      centerColor=centers[(index-1)%#centers+1],height=58+(index*7)%28,
+      bloomSize=18+(index*5)%11,petals=6+index%7,
+      stemWidth=1.0+(index%5)*0.42,leaves=(index-1)%4,
+      leafSize=0.72+(index%4)*0.18,shadow=index%8~=0,
+      flowers=index%6==0 and 3 or (index%4==0 and 2 or 1),
+      spread=36+(index*9)%25}
+  end
+  return result
+end
+
+local function rockPresets()
+  local result={}
+  local stoneColors={{0.20,0.22,0.23,1},{0.34,0.36,0.35,1},{0.42,0.34,0.29,1},{0.28,0.32,0.35,1}}
+  local facePalette={{0.20,0.30,0.39,1},{0.43,0.27,0.20,1},{0.33,0.40,0.29,1}}
+  local pieceCounts={1,1,1,2,3,5,7,2}
+  for index=1,24 do
+    local pieces=pieceCounts[(index-1)%#pieceCounts+1]
+    result[index]={kind="rock",name=(pieces==1 and "Stone " or "Pile ")..index,
+      color=stoneColors[(index-1)%#stoneColors+1],pieces=pieces,
+      width=56+(index*13)%42,height=30+(index*11)%42,
+      palette=index%6==0 and facePalette or false,shadow=index%8~=0,
+      sectors=6+index%7,mergeChance=({0,0.12,0.24,0.42})[(index-1)%4+1]}
+  end
+  return result
+end
+
+local function mineralPresets()
+  local result={}
+  local styles={"pointed","prism","diamond","mixed"}
+  local gems={{0.70,0.82,0.88,1},{0.48,0.20,0.70,1},{0.94,0.56,0.08,1},
+    {0.06,0.43,0.77,1},{0.19,0.67,0.51,1},{0.88,0.30,0.48,1}}
+  for index=1,24 do
+    local style=styles[(index-1)%#styles+1]
+    result[index]={kind="mineral",name=style:gsub("^%l",string.upper).." "..index,
+      style=style,color=gems[(index-1)%#gems+1],crystals=1+(index-1)%7,
+      width=48+(index*7)%24,height=57+(index*11)%32,
+      baseVisible=index%5~=0,baseHeight=0.10+(index%5)*0.045,
+      shadow=index%8~=0,
+      baseColor={0.27,0.28,0.29,1}}
+  end
+  return result
+end
+
+local pages = {
+  {name="Overview",presets=overview},
+  {name="Trees",presets=treePresets()},
+  {name="Bushes",presets=bushPresets()},
+  {name="Flowers",presets=flowerPresets()},
+  {name="Rocks",presets=rockPresets()},
+  {name="Minerals",presets=mineralPresets()},
 }
 
 local trees = {}
+local currentPage = math.max(1,math.min(#pages,tonumber(os.getenv("TREES_PAGE")) or 1))
+local pageRects = {}
+local hoveredPage = nil
 local seedOffset = 0
 local selected = nil
 local hovered = nil
@@ -42,14 +146,17 @@ local pixelCanvas
 local renderer
 
 local function screenshotName()
-  return "procedural-trees-" .. os.date("%Y%m%d-%H%M%S") .. ".png"
+  return "polytrees-" .. pages[currentPage].name:lower()
+    .. "-" .. os.date("%Y%m%d-%H%M%S") .. ".png"
 end
 
 local function rebuildTrees()
   trees = {}
-  for index = 1, 24 do
-    local preset = palettes[index]
-    trees[index] = PolyTrees.new({
+  local presets=pages[currentPage].presets
+  for index, preset in ipairs(presets) do
+    local kind=preset.kind or "tree"
+    if kind=="tree" then
+      trees[index] = PolyTrees.new({
       seed = 1709 + index * 103 + seedOffset,
       name = preset.name,
       color = preset.color,
@@ -67,8 +174,30 @@ local function rebuildTrees()
       lobeShape = preset.lobeShape,
       canopyLift = preset.canopyLift,
       trunkStyle = preset.trunkStyle or (index % 3 == 0 and "forked" or "classic"),
-    })
+      })
+    else
+      local options = {}
+      for key, value in pairs(preset) do
+        if key ~= "kind" then options[key] = value end
+      end
+      options.seed = 1709 + index * 103 + seedOffset
+      options.scale = kind == "flower"
+        and (1.10 + (index % 3) * 0.035)
+        or (0.92 + (index % 3) * 0.04)
+      local constructors = {
+        bush=PolyTrees.newBush, flower=PolyTrees.newFlower,
+        rock=PolyTrees.newRock, mineral=PolyTrees.newMineral,
+      }
+      trees[index] = constructors[kind](options)
+    end
   end
+end
+
+local function setPage(index)
+  currentPage=(index-1)%#pages+1
+  selected=nil
+  hovered=nil
+  rebuildTrees()
 end
 
 local function makeFonts()
@@ -100,7 +229,7 @@ end
 
 local function calculateLayout(width, height)
   local marginX = math.max(28, width * 0.035)
-  local top = 104
+  local top = 132
   local bottom = 42
   local columns, rows = 6, 4
   local cellWidth = (width - marginX * 2) / columns
@@ -130,16 +259,37 @@ local function treeAt(x, y)
 end
 
 function love.mousemoved(x, y)
+  hoveredPage=nil
+  for index,rect in ipairs(pageRects) do
+    if x>=rect.x and x<rect.x+rect.width and y>=rect.y and y<rect.y+rect.height then
+      hoveredPage=index
+      break
+    end
+  end
   hovered = treeAt(x, y)
 end
 
 function love.mousepressed(x, y, button)
-  if button == 1 then selected = treeAt(x, y) end
+  if button == 1 then
+    for index,rect in ipairs(pageRects) do
+      if x>=rect.x and x<rect.x+rect.width and y>=rect.y and y<rect.y+rect.height then
+        setPage(index)
+        return
+      end
+    end
+    selected = treeAt(x, y)
+  end
 end
 
 function love.keypressed(key)
   if key == "escape" then love.event.quit() end
-  if key == "space" or key == "r" then
+  if key=="left" or key=="a" then
+    setPage(currentPage-1)
+  elseif key=="right" or key=="d" or key=="tab" then
+    setPage(currentPage+1)
+  elseif tonumber(key) and tonumber(key)>=1 and tonumber(key)<=#pages then
+    setPage(tonumber(key))
+  elseif key == "space" or key == "r" then
     seedOffset = seedOffset + 10000
     rebuildTrees()
   elseif key == "s" then
@@ -167,23 +317,41 @@ end
 local function drawHeader(width)
   love.graphics.setColor(0.105, 0.13, 0.12, 1)
   love.graphics.setFont(titleFont)
-  love.graphics.print("LOW-POLY ARBORETUM", 34, 25)
+  love.graphics.print("LOW-POLY NATURE KIT", 34, 25)
   love.graphics.setFont(smallFont)
   love.graphics.setColor(0.30, 0.34, 0.31, 1)
   local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
   local wind = renderer.windEnabled
     and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
-  love.graphics.print("SPACE regenerate  ·  P render  ·  W wind  ·  [ ] strength  ·  S screenshot", 36, 59)
+  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  S screenshot", 36, 59)
   love.graphics.setColor(0.12, 0.38, 0.30, 1)
   love.graphics.printf(rendererLabel .. "  ·  " .. wind, 0, 31, width - 35, "right")
+  pageRects={}
+  local x=34
+  for index,page in ipairs(pages) do
+    local tabWidth=smallFont:getWidth(page.name)+28
+    pageRects[index]={x=x,y=87,width=tabWidth,height=29}
+    if index==currentPage then
+      love.graphics.setColor(0.12,0.38,0.30,0.13)
+      love.graphics.rectangle("fill",x,87,tabWidth,29,8,8)
+    elseif index==hoveredPage then
+      love.graphics.setColor(1,1,1,0.58)
+      love.graphics.rectangle("fill",x,87,tabWidth,29,8,8)
+    end
+    love.graphics.setColor(0.16,0.31,0.26,index==currentPage and 1 or 0.58)
+    love.graphics.printf(string.format("%d  %s",index,page.name),x,95,tabWidth,"center")
+    x=x+tabWidth+5
+  end
   love.graphics.setColor(0.17, 0.32, 0.27, 0.18)
-  love.graphics.rectangle("fill", 34, 83, width - 68, 1)
+  love.graphics.rectangle("fill", 34, 124, width - 68, 1)
 end
 
 local function drawGallery()
+  local visualHeights = {tree=145,bush=66,flower=104,rock=72,mineral=104}
   for index, tree in ipairs(trees) do
     local box = layout[index]
-    local fitScale = math.min(1, box.height * 0.78 / (145 * tree.scale))
+    local fitScale = math.min(1, box.height * 0.72 /
+      ((visualHeights[tree.kind] or 145) * tree.scale))
     if hovered == index then
       love.graphics.setColor(1, 1, 1, 0.55)
       love.graphics.rectangle("fill", box.left + 5, box.top + 4,
@@ -212,8 +380,9 @@ local function drawInterface(width)
     love.graphics.rectangle("fill", width - 212, 23, 178, 48, 9, 9)
     love.graphics.setColor(0.93, 0.95, 0.91, 1)
     love.graphics.setFont(smallFont)
-    love.graphics.printf(string.format("%s · %s trunk\nseed %d",
-      tree.name, tree.trunkStyle, tree.seed),
+    local detail = tree.kind == "tree" and (tree.trunkStyle .. " trunk") or tree.kind
+    love.graphics.printf(string.format("%s · %s\nseed %d",
+      tree.name, detail, tree.seed),
       width - 202, 31, 158, "center")
   end
 end

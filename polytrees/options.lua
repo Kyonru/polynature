@@ -16,6 +16,7 @@ local defaults = {
   branches = 3,
   canopyLift = 5,
   trunkStyle = "classic",
+  shadow = true,
 }
 
 local optional = {
@@ -80,6 +81,7 @@ function Options.normalize(input)
     "branches must be zero or greater")
   assert(type(result.canopyLift) == "number", "canopyLift must be a number")
   assert(type(result.name) == "string", "name must be a string")
+  assert(type(result.shadow) == "boolean", "shadow must be boolean")
   assert(result.lobeShape == nil or shapes[result.lobeShape],
     "unsupported lobe shape: " .. tostring(result.lobeShape))
   return result

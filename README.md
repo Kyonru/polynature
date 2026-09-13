@@ -1,17 +1,19 @@
 # PolyTrees for LÖVE
 
-Deterministic, procedural low-poly trees drawn entirely with LÖVE 2D geometry.
-PolyTrees generates faceted canopies, connected branching trunks, bushes, soft
-shadows, and wind animation without runtime image assets or dependencies.
+Deterministic, procedural low-poly nature drawn entirely with LÖVE 2D geometry.
+PolyTrees generates faceted trees, bushes, flowers, rocks, and mineral clusters
+with soft shadows and plant wind animation—without image assets or dependencies.
 
 ![PolyTrees gallery showing vector and pixel render modes](docs/gallery.gif)
 
 ## Features
 
-- Nine canopy silhouettes and two multi-crown arrangements
+- Trees, bushes, flowers, rocks, and mineral clusters from one renderer
+- Nine tree-canopy silhouettes and two multi-crown arrangements
 - Classic and forked trunks with triangulated, gap-free joints
 - Reproducible geometry from numeric seeds
-- Canopy-only wind shader with per-tree phase variation
+- Wind animation for tree canopies, bush foliage, and flower heads
+- Angular rock piles with optional outer and interior facet lines
 - Grid-snapped foliage movement for pixel-art rendering
 - Configurable color, proportions, facet density, branches, and scale
 - Small public API with validated options and no external dependencies
@@ -25,6 +27,7 @@ module:
 local PolyTrees = require("polytrees")
 
 local tree
+local rocks
 local renderer
 
 function love.load()
@@ -33,6 +36,11 @@ function love.load()
     color = {0.30, 0.62, 0.18, 1},
     shape = "windswept",
     trunkStyle = "forked",
+  })
+  rocks = PolyTrees.newRock({
+    seed = 17,
+    pieces = 3,
+    color = {0.42, 0.44, 0.43, 1},
   })
   renderer = PolyTrees.newRenderer({windStrength = 3.2})
 end
@@ -43,14 +51,23 @@ end
 
 function love.draw()
   renderer:draw(tree, 320, 420)
+  renderer:draw(rocks, 460, 420)
 end
 ```
 
-See the [API reference](docs/API.md) for every tree and renderer option.
+Create other assets with `newBush`, `newFlower`, and `newMineral`. See the
+[API reference](docs/API.md) for every generator and renderer option.
+
+Fine-grained controls include flower `stemWidth`, `leaves`, `leafSize`, and
+height-weighted `windFlex`; mineral `baseVisible` and `baseHeight`; rock face
+`palette`; per-part colors; and an independent `shadow` toggle on every asset
+family.
 
 ## Gallery example
 
-Run the included 24-tree example from the parent directory:
+Run the paged nature-kit example from the parent directory. Its six pages show
+an overview plus 24 variations each for trees, bushes, flowers, rocks, and
+minerals:
 
 ```sh
 /Applications/love.app/Contents/MacOS/love trees
@@ -58,8 +75,10 @@ Run the included 24-tree example from the parent directory:
 
 Controls:
 
+- `Left` / `Right`, `A` / `D`, or `Tab`: change showcase page
+- `1`–`6` or the page tabs: jump directly to a page
 - `Space` or `R`: generate another deterministic set
-- Click a tree: inspect its name, trunk type, and seed
+- Click an item: inspect its name, kind, and seed
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
 - `W`: toggle animated canopy wind
 - `[` / `]`: adjust wind strength
@@ -73,6 +92,7 @@ polytrees/
   init.lua              public API
   options.lua           defaults and validation
   renderer.lua          animation and shader state
+  nature.lua            bush, flower, rock, and mineral generators
   tree.lua              deterministic geometry and drawing
   shaders/wind.glsl     canopy vertex shader
 docs/

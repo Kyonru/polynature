@@ -41,9 +41,9 @@ function Renderer:setWindStrength(strength)
   self.windStrength = math.max(0, math.min(12, strength))
 end
 
-function Renderer:draw(tree, x, groundY, options)
+function Renderer:draw(object, x, groundY, options)
   options = options or {}
-  tree:draw(x, groundY, options.selected, options.scale, {
+  object:draw(x, groundY, options.selected, options.scale, {
     windShader = self.windEnabled and not self.pixelMode and self.windShader or nil,
     pixelWind = self.windEnabled and self.pixelMode,
     pixelGrid = self.pixelGrid,

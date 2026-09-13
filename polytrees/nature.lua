@@ -1,0 +1,703 @@
+local Nature = {}
+Nature.__index = Nature
+
+local tau = math.pi * 2
+
+local defaults = {
+  bush = {
+    seed=1, name="Bush", color={0.24,0.50,0.16,1}, width=72, height=42,
+    lobes=3, sectors=8, scale=1, shadow=true, stemWidth=2,
+    stemColor={0.30,0.20,0.11,1},
+  },
+  flower = {
+    seed=1, name="Flower", color={0.94,0.24,0.45,1}, centerColor={1,0.68,0.08,1},
+    stemColor={0.18,0.48,0.18,1}, height=72, bloomSize=18, petals=7,
+    flowers=3, spread=42, scale=1, style="mixed", stemWidth=1.8,
+    leaves=2, leafSize=1, windFlex=1, shadow=true,
+  },
+  rock = {
+    seed=1, name="Rock", color={0.42,0.44,0.43,1}, width=78, height=42,
+    pieces=1, sectors=7, scale=1, mergeChance=0.22, palette=false, shadow=true,
+    edgeColor={0.88,0.90,0.89,1}, edgeWidth=0,
+  },
+  mineral = {
+    seed=1, name="Mineral", color={0.20,0.66,0.78,1}, width=58, height=76,
+    crystals=4, scale=1, style="mixed", baseVisible=true, baseHeight=0.19,
+    shadow=true, baseColor={0.29,0.31,0.31,1},
+  },
+}
+
+local function mix(a,b,t) return a+(b-a)*t end
+local function shade(color, amount)
+  local target = amount >= 0 and 1 or 0
+  local strength = math.abs(amount)
+  return {
+    mix(color[1],target,strength), mix(color[2],target,strength),
+    mix(color[3],target,strength), color[4] or 1,
+  }
+end
+
+local function copyColor(value, name)
+  assert(type(value)=="table" and #value>=3, name.." must be an RGB or RGBA table")
+  return {value[1],value[2],value[3],value[4] or 1}
+end
+
+local function normalize(kind, input)
+  input=input or {}
+  assert(type(input)=="table", kind.." options must be a table")
+  local base=assert(defaults[kind])
+  local result={}
+  for key,value in pairs(base) do
+    result[key]=type(value)=="table" and copyColor(value,key) or value
+  end
+  for key,value in pairs(input) do
+    assert(base[key]~=nil, "unknown "..kind.." option: "..tostring(key))
+    result[key]=value
+  end
+  for key,value in pairs(result) do
+    if key:find("Color$") or key=="color" then result[key]=copyColor(value,key) end
+  end
+  if result.palette then
+    assert(type(result.palette)=="table" and #result.palette>0,
+      "palette must contain at least one color")
+    local copied={}
+    for index,color in ipairs(result.palette) do
+      copied[index]=copyColor(color,"palette["..index.."]")
+    end
+    result.palette=copied
+  end
+  assert(type(result.seed)=="number", "seed must be a number")
+  assert(type(result.name)=="string", "name must be a string")
+  if result.style and kind=="mineral" then
+    assert(result.style=="mixed" or result.style=="pointed"
+      or result.style=="prism" or result.style=="diamond",
+      "mineral style must be mixed, pointed, prism, or diamond")
+  elseif result.style and kind=="flower" then
+    assert(result.style=="mixed" or result.style=="daisy"
+      or result.style=="star" or result.style=="lotus" or result.style=="tulip",
+      "flower style must be mixed, daisy, star, lotus, or tulip")
+  end
+  for _,key in ipairs({"width","height","scale","stemWidth","leafSize"}) do
+    if result[key] then assert(type(result[key])=="number" and result[key]>0,
+      key.." must be a positive number") end
+  end
+  if result.edgeWidth then
+    assert(type(result.edgeWidth)=="number" and result.edgeWidth>=0,
+      "edgeWidth must be zero or greater")
+  end
+  if result.mergeChance then
+    assert(type(result.mergeChance)=="number" and result.mergeChance>=0
+      and result.mergeChance<=1, "mergeChance must be between 0 and 1")
+  end
+  if result.windFlex then
+    assert(type(result.windFlex)=="number" and result.windFlex>=0,
+      "windFlex must be zero or greater")
+  end
+  if result.baseHeight then
+    assert(type(result.baseHeight)=="number" and result.baseHeight>=0
+      and result.baseHeight<=1, "baseHeight must be between 0 and 1")
+  end
+  if result.shadow~=nil then assert(type(result.shadow)=="boolean","shadow must be boolean") end
+  if result.baseVisible~=nil then
+    assert(type(result.baseVisible)=="boolean","baseVisible must be boolean")
+  end
+  assert(result.leaves==nil or (type(result.leaves)=="number" and result.leaves>=0),
+    "leaves must be zero or greater")
+  for _,key in ipairs({"lobes","sectors","petals","flowers","crystals","pieces"}) do
+    if result[key] then assert(type(result[key])=="number" and result[key]>=1,
+      key.." must be at least 1") end
+  end
+  return result
+end
+
+local function range(rng,a,b) return a+(b-a)*rng:random() end
+local function facet(list,color,...)
+  list[#list+1]={color=color,points={...}}
+end
+
+local function makeBlob(rng,width,height,sectors,color)
+  local boundary={}
+  local rotation=range(rng,-0.15,0.15)
+  for index=1,sectors do
+    local angle=(index-1)/sectors*tau+rotation
+    local radius=range(rng,0.80,1.14)
+    boundary[index]={
+      x=math.cos(angle)*width*0.5*radius,
+      y=math.sin(angle)*height*0.5*radius,
+    }
+  end
+  local center={x=range(rng,-width*0.10,width*0.10),y=range(rng,-height*0.10,height*0.08)}
+  local facets={}
+  for index=1,sectors do
+    local nextPoint=boundary[index%sectors+1]
+    local point=boundary[index]
+    local light=(-point.x/width-point.y/height)*0.16+range(rng,-0.15,0.10)
+    facet(facets,shade(color,light),center.x,center.y,point.x,point.y,nextPoint.x,nextPoint.y)
+  end
+  return facets
+end
+
+local function makeBush(rng,o,item)
+  local positions={
+    {-o.width*0.27,-o.height*0.31,0.58,0.76,-0.12},
+    { o.width*0.27,-o.height*0.29,0.60,0.72, 0.08},
+    {0,-o.height*0.51,0.72,0.92,0.04},
+    {-o.width*0.05,-o.height*0.18,0.76,0.66,-0.07},
+    {o.width*0.10,-o.height*0.58,0.48,0.58,0.11},
+  }
+  local used=math.max(1,math.min(o.lobes,#positions))
+  for index=1,used do
+    local p=positions[index]
+    local x=p[1]+range(rng,-4,4)
+    local y=p[2]+range(rng,-3,3)
+    local stemWidth=o.stemWidth*range(rng,0.82,1.18)
+    facet(item.static,shade(o.stemColor,index%2==0 and 0.12 or -0.10),
+      -stemWidth,0,stemWidth,0,x+stemWidth,y+o.height*0.18,
+      x-stemWidth,y+o.height*0.18)
+    item.animated[#item.animated+1]={x=x,y=y,
+      facets=makeBlob(rng,o.width*p[3],o.height*p[4],o.sectors,
+        shade(o.color,p[5]))}
+  end
+  item.shadowWidth=o.width*0.48
+  item.selectY=-o.height*0.42
+  item.selectRadius=math.max(o.width,o.height)*0.55
+end
+
+local function addPetal(list,rng,color,angle,length,width,originX,originY)
+  local c,s=math.cos(angle),math.sin(angle)
+  local nx,ny=-s,c
+  local middleX=originX+c*length*0.48
+  local middleY=originY+s*length*0.48
+  local leftX,leftY=middleX+nx*width,middleY+ny*width
+  local rightX,rightY=middleX-nx*width,middleY-ny*width
+  local tipX=originX+c*length
+  local tipY=originY+s*length
+  facet(list,shade(color,range(rng,0.03,0.24)),originX,originY,leftX,leftY,tipX,tipY)
+  facet(list,shade(color,range(rng,-0.22,-0.04)),originX,originY,tipX,tipY,rightX,rightY)
+end
+
+local function daisyBloom(rng,o,size,star)
+  local facets={}
+  local count=star and math.max(8,o.petals) or o.petals
+  for petal=1,count do
+    local angle=(petal-1)/count*tau-range(rng,0.01,0.08)
+    local alternate=star and (petal%2==0 and 0.72 or 1) or 1
+    addPetal(facets,rng,o.color,angle,size*range(rng,0.82,1.10)*alternate,
+      size*(star and 0.16 or 0.24),0,0)
+  end
+  if star then
+    for petal=1,math.max(5,math.floor(count*0.55)) do
+      local angle=(petal-0.5)/math.max(5,math.floor(count*0.55))*tau
+      addPetal(facets,rng,shade(o.color,0.13),angle,size*0.57,size*0.15,0,0)
+    end
+  end
+  local center=makeBlob(rng,size*(star and 0.48 or 0.58),size*(star and 0.44 or 0.52),6,o.centerColor)
+  for _,triangle in ipairs(center) do facets[#facets+1]=triangle end
+  return facets
+end
+
+local function lotusBloom(rng,o,size)
+  local facets={}
+  -- Back, middle, and upright inner petals overlap like folded paper rather
+  -- than revolving as copies of one radial wedge.
+  for petal=1,5 do
+    local amount=(petal-1)/4
+    local angle=mix(-2.72,-0.42,amount)
+    addPetal(facets,rng,shade(o.color,-0.12),angle,size*1.03,size*0.30,0,size*0.24)
+  end
+  for petal=1,4 do
+    local amount=(petal-1)/3
+    local angle=mix(-2.36,-0.78,amount)
+    addPetal(facets,rng,o.color,angle,size*1.14,size*0.27,0,size*0.30)
+  end
+  for petal=1,3 do
+    local angle=-math.pi*0.5+(petal-2)*0.28
+    addPetal(facets,rng,shade(o.color,0.12),angle,size*1.24,size*0.23,0,size*0.34)
+  end
+  facet(facets,shade(o.centerColor,-0.08),-size*0.24,size*0.25,0,size*0.43,size*0.24,size*0.25,0,0)
+  return facets
+end
+
+local function tulipBloom(rng,o,size)
+  local facets={}
+  local baseY=size*0.46
+  local leftTip={x=-size*0.72,y=-size*0.76}
+  local centerTip={x=range(rng,-size*0.08,size*0.08),y=-size*1.13}
+  local rightTip={x=size*0.72,y=-size*0.78}
+  local leftFold={x=-size*0.28,y=-size*0.32}
+  local rightFold={x=size*0.27,y=-size*0.30}
+  facet(facets,shade(o.color,-0.18),0,baseY,-size,0,leftTip.x,leftTip.y,leftFold.x,leftFold.y)
+  facet(facets,shade(o.color,0.12),0,baseY,leftFold.x,leftFold.y,centerTip.x,centerTip.y)
+  facet(facets,shade(o.color,0.24),leftFold.x,leftFold.y,leftTip.x,leftTip.y,centerTip.x,centerTip.y)
+  facet(facets,shade(o.color,-0.05),0,baseY,centerTip.x,centerTip.y,rightFold.x,rightFold.y)
+  facet(facets,shade(o.color,-0.24),rightFold.x,rightFold.y,centerTip.x,centerTip.y,rightTip.x,rightTip.y)
+  facet(facets,shade(o.color,0.05),0,baseY,rightFold.x,rightFold.y,rightTip.x,rightTip.y,size,0)
+  facet(facets,shade(o.stemColor,0.08),-size*0.45,size*0.18,0,baseY,-size*0.08,size*0.54)
+  facet(facets,shade(o.stemColor,-0.10),size*0.45,size*0.18,size*0.08,size*0.54,0,baseY)
+  return facets
+end
+
+local flowerBuilders={
+  daisy=function(rng,o,size) return daisyBloom(rng,o,size,false) end,
+  star=function(rng,o,size) return daisyBloom(rng,o,size,true) end,
+  lotus=lotusBloom,
+  tulip=tulipBloom,
+}
+
+local function addLeaf(facets,rng,o,x,y,side,size)
+  local tipX=x+side*size
+  local tipY=y-size*range(rng,0.30,0.52)
+  local midX=x+side*size*0.48
+  local midY=y-size*0.04
+  facet(facets,shade(o.stemColor,0.14),x,y,tipX,tipY,midX,midY)
+  facet(facets,shade(o.stemColor,-0.13),x,y,midX,midY,x+side*size*0.80,y+size*0.12)
+end
+
+local function appendTranslatedFacets(target,source,x,y)
+  for _,sourceFacet in ipairs(source) do
+    local points={}
+    for index=1,#sourceFacet.points,2 do
+      points[#points+1]=sourceFacet.points[index]+x
+      points[#points+1]=sourceFacet.points[index+1]+y
+    end
+    target[#target+1]={color=sourceFacet.color,points=points}
+  end
+end
+
+local function addStem(facets,o,x,topY,width,index)
+  local segments=5
+  for segment=1,segments do
+    local lower=(segment-1)/segments
+    local upper=segment/segments
+    local lowerWidth=mix(width,1,lower)
+    local upperWidth=mix(width,1,upper)
+    facet(facets,shade(o.stemColor,(segment+index)%2==0 and 0.06 or -0.06),
+      x-lowerWidth,topY*lower,x+lowerWidth,topY*lower,
+      x+upperWidth,topY*upper,x-upperWidth,topY*upper)
+  end
+end
+
+local function makeFlower(rng,o,item)
+  local count=math.max(1,math.min(o.flowers,7))
+  for index=1,count do
+    local amount=count==1 and 0.5 or (index-1)/(count-1)
+    local x=mix(-o.spread*0.5,o.spread*0.5,amount)+range(rng,-5,5)
+    local stemHeight=o.height*range(rng,0.68,1.0)
+    local topY=-stemHeight
+    local stemWidth=o.stemWidth*range(rng,0.82,1.18)
+    local plant={facets={},height=stemHeight,phase=index*1.37,flex=o.windFlex}
+    addStem(plant.facets,o,x,topY,stemWidth,index)
+    local firstSide=index%2==0 and 1 or -1
+    for leafIndex=1,math.min(o.leaves,4) do
+      local amount=leafIndex/(math.min(o.leaves,4)+1)
+      local leafY=-stemHeight*mix(0.25,0.62,amount)
+      local side=leafIndex%2==0 and -firstSide or firstSide
+      addLeaf(plant.facets,rng,o,x,leafY,side,
+        o.bloomSize*o.leafSize*range(rng,0.82,1.08))
+    end
+    local size=o.bloomSize*range(rng,0.82,1.12)
+    local styles={"daisy","star","lotus","tulip"}
+    local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
+    appendTranslatedFacets(plant.facets,flowerBuilders[style](rng,o,size),x,topY)
+    item.flexible[#item.flexible+1]=plant
+  end
+  item.shadowWidth=o.spread*0.48
+  item.selectY=-o.height*0.50
+  item.selectRadius=math.max(o.height,o.spread)*0.58
+end
+
+local function pointInPolygon(point,polygon)
+  local inside=false
+  local previous=#polygon
+  for index=1,#polygon do
+    local a,b=polygon[index],polygon[previous]
+    if (a.y>point.y)~=(b.y>point.y) then
+      local crossing=(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x
+      if point.x<crossing then inside=not inside end
+    end
+    previous=index
+  end
+  return inside
+end
+
+local function circumcircle(a,b,c)
+  local divisor=2*(a.x*(b.y-c.y)+b.x*(c.y-a.y)+c.x*(a.y-b.y))
+  if math.abs(divisor)<0.00001 then return nil end
+  local aa=a.x*a.x+a.y*a.y
+  local bb=b.x*b.x+b.y*b.y
+  local cc=c.x*c.x+c.y*c.y
+  local ux=(aa*(b.y-c.y)+bb*(c.y-a.y)+cc*(a.y-b.y))/divisor
+  local uy=(aa*(c.x-b.x)+bb*(a.x-c.x)+cc*(b.x-a.x))/divisor
+  local dx,dy=ux-a.x,uy-a.y
+  return ux,uy,dx*dx+dy*dy
+end
+
+local function delaunay(points)
+  local count=#points
+  local minX,maxX,minY,maxY=points[1].x,points[1].x,points[1].y,points[1].y
+  for index=2,count do
+    local p=points[index]
+    minX,maxX=math.min(minX,p.x),math.max(maxX,p.x)
+    minY,maxY=math.min(minY,p.y),math.max(maxY,p.y)
+  end
+  local span=math.max(maxX-minX,maxY-minY)*12
+  local centerX,centerY=(minX+maxX)*0.5,(minY+maxY)*0.5
+  points[count+1]={x=centerX-span,y=centerY+span}
+  points[count+2]={x=centerX,y=centerY-span}
+  points[count+3]={x=centerX+span,y=centerY+span}
+  local triangles={{count+1,count+2,count+3}}
+
+  for pointIndex=1,count do
+    local bad={}
+    for triangleIndex,triangle in ipairs(triangles) do
+      local ux,uy,radius=circumcircle(points[triangle[1]],points[triangle[2]],points[triangle[3]])
+      if ux then
+        local dx,dy=points[pointIndex].x-ux,points[pointIndex].y-uy
+        if dx*dx+dy*dy<=radius+0.00001 then bad[triangleIndex]=true end
+      end
+    end
+    local boundaryEdges={}
+    for triangleIndex,triangle in ipairs(triangles) do
+      if bad[triangleIndex] then
+        for edge=1,3 do
+          local a,b=triangle[edge],triangle[edge%3+1]
+          local key=math.min(a,b)..":"..math.max(a,b)
+          if boundaryEdges[key] then boundaryEdges[key]=nil
+          else boundaryEdges[key]={a,b} end
+        end
+      end
+    end
+    local kept={}
+    for triangleIndex,triangle in ipairs(triangles) do
+      if not bad[triangleIndex] then kept[#kept+1]=triangle end
+    end
+    local keys={}
+    for key in pairs(boundaryEdges) do keys[#keys+1]=key end
+    table.sort(keys)
+    for _,key in ipairs(keys) do
+      local edge=boundaryEdges[key]
+      kept[#kept+1]={edge[1],edge[2],pointIndex}
+    end
+    triangles=kept
+  end
+
+  local result={}
+  for _,triangle in ipairs(triangles) do
+    if triangle[1]<=count and triangle[2]<=count and triangle[3]<=count then
+      result[#result+1]=triangle
+    end
+  end
+  points[count+1],points[count+2],points[count+3]=nil,nil,nil
+  return result
+end
+
+local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palette)
+  -- Preserve the broad silhouette while distributing irregular points through
+  -- the interior, so the facets do not radiate from a single center.
+  local boundary={{x=x-width*0.50,y=0}}
+  local topCount=math.max(4,math.min(7,sectors-1))
+  for index=1,topCount do
+    local amount=(index-1)/(topCount-1)
+    local arch=math.sin(amount*math.pi)^0.72
+    boundary[#boundary+1]={
+      x=x+mix(-width*0.47,width*0.47,amount)+range(rng,-width*0.035,width*0.035),
+      y=-height*(0.20+arch*range(rng,0.67,1.02)),
+    }
+  end
+  boundary[#boundary+1]={x=x+width*0.50,y=0}
+
+  local points={}
+  for _,p in ipairs(boundary) do points[#points+1]={x=p.x,y=p.y} end
+  local interiorCount=math.max(4,math.min(9,sectors-1))
+  local attempts=0
+  while #points<#boundary+interiorCount and attempts<interiorCount*20 do
+    attempts=attempts+1
+    local candidate={
+      x=x+range(rng,-width*0.41,width*0.41),
+      y=range(rng,-height*0.82,-height*0.08),
+    }
+    if pointInPolygon(candidate,boundary) then points[#points+1]=candidate end
+  end
+
+  local triangles=delaunay(points)
+  local valid={}
+  for _,triangle in ipairs(triangles) do
+    local a,b,c=points[triangle[1]],points[triangle[2]],points[triangle[3]]
+    local center={x=(a.x+b.x+c.x)/3,y=(a.y+b.y+c.y)/3}
+    if pointInPolygon(center,boundary) then valid[#valid+1]=triangle end
+  end
+
+  -- Some neighboring triangles deliberately share one tone. They remain
+  -- triangles geometrically but read as occasional larger polygonal planes.
+  local parents={}
+  for index=1,#valid do parents[index]=index end
+  local function root(index)
+    while parents[index]~=index do
+      parents[index]=parents[parents[index]]
+      index=parents[index]
+    end
+    return index
+  end
+  local owners={}
+  for triangleIndex,triangle in ipairs(valid) do
+    for edge=1,3 do
+      local a,b=triangle[edge],triangle[edge%3+1]
+      local key=math.min(a,b)..":"..math.max(a,b)
+      if owners[key] then
+        local other=owners[key]
+        if rng:random()<(mergeChance or 0.22) then
+          parents[root(triangleIndex)]=root(other)
+        end
+      else owners[key]=triangleIndex end
+    end
+  end
+  local tones={}
+  local faceColors={}
+  local facets={}
+  for triangleIndex,triangle in ipairs(valid) do
+    local group=root(triangleIndex)
+    if not tones[group] then
+      tones[group]=range(rng,-0.30,0.27)
+      faceColors[group]=palette and palette[rng:random(1,#palette)] or color
+    end
+    local a,b,c=points[triangle[1]],points[triangle[2]],points[triangle[3]]
+    facet(facets,shade(faceColors[group],tones[group]),
+      a.x,a.y,b.x,b.y,c.x,c.y)
+  end
+
+  local edges={}
+  local outline={}
+  for _,point in ipairs(boundary) do
+    outline[#outline+1]=point.x
+    outline[#outline+1]=point.y
+  end
+  outline[#outline+1]=boundary[1].x
+  outline[#outline+1]=boundary[1].y
+  edges[#edges+1]=outline
+  local edgeKeys={}
+  for _,triangle in ipairs(valid) do
+    for edge=1,3 do
+      local a,b=triangle[edge],triangle[edge%3+1]
+      edgeKeys[math.min(a,b)..":"..math.max(a,b)]={a,b}
+    end
+  end
+  local keys={}
+  for key in pairs(edgeKeys) do keys[#keys+1]=key end
+  table.sort(keys)
+  for _,key in ipairs(keys) do
+    local edge=edgeKeys[key]
+    local a,b=points[edge[1]],points[edge[2]]
+    edges[#edges+1]={a.x,a.y,b.x,b.y}
+  end
+  return {facets=facets,edges=edges}
+end
+
+local function makeRock(rng,o,item)
+  local pieces=math.max(1,math.min(o.pieces,7))
+  local arrangement={
+    { 0.00,0.86,1.18}, {-0.30,0.59,0.67}, {0.31,0.56,0.72},
+    {-0.49,0.35,0.40}, {0.50,0.34,0.44}, {-0.12,0.32,0.36},
+    { 0.18,0.27,0.31},
+  }
+  for index=1,pieces do
+    local p=arrangement[index]
+    local width=o.width*p[2]*range(rng,0.91,1.08)
+    local height=o.height*p[3]*range(rng,0.90,1.08)
+    local x=o.width*p[1]+range(rng,-2.5,2.5)
+    local group=makeRockPiece(rng,width,height,x,
+      shade(o.color,range(rng,-0.10,0.12)),o.sectors,o.mergeChance,o.palette)
+    group.edgeColor=o.edgeColor
+    group.edgeWidth=o.edgeWidth
+    item.rigidGroups[#item.rigidGroups+1]=group
+  end
+  item.shadowWidth=o.width*0.50
+  item.selectY=-o.height*0.40
+  item.selectRadius=math.max(o.width,o.height)*0.55
+end
+
+local function pointedCrystal(item,rng,x,height,width,lean,color)
+  local tipX=x+lean
+  local leftShoulder={x=x-width*0.92,y=-height*range(rng,0.64,0.76)}
+  local rightShoulder={x=x+width*0.90,y=-height*range(rng,0.63,0.77)}
+  local ridge={x=x+lean*0.24+range(rng,-width*0.14,width*0.14),y=-height*range(rng,0.42,0.58)}
+  local foot={x=x+range(rng,-width*0.18,width*0.18),y=-height*0.03}
+  local leftBase={x=x-width*0.62,y=0}
+  local rightBase={x=x+width*0.64,y=0}
+  facet(item.static,shade(color,0.24),tipX,-height,leftShoulder.x,leftShoulder.y,ridge.x,ridge.y)
+  facet(item.static,shade(color,0.08),tipX,-height,ridge.x,ridge.y,rightShoulder.x,rightShoulder.y)
+  facet(item.static,shade(color,-0.08),leftShoulder.x,leftShoulder.y,leftBase.x,0,foot.x,foot.y,ridge.x,ridge.y)
+  facet(item.static,shade(color,-0.25),ridge.x,ridge.y,foot.x,foot.y,rightBase.x,0,rightShoulder.x,rightShoulder.y)
+  facet(item.static,shade(color,-0.16),leftBase.x,0,rightBase.x,0,foot.x,foot.y)
+end
+
+local function prismCrystal(item,rng,x,height,width,lean,color)
+  local topY=-height
+  local topLeft={x=x+lean-width*0.42,y=topY}
+  local topRight={x=x+lean+width*0.38,y=topY+range(rng,-1.5,1.5)}
+  local leftShoulder={x=x-width,y=-height*0.78}
+  local rightShoulder={x=x+width*0.94,y=-height*0.76}
+  local ridge={x=x+lean*0.18+range(rng,-width*0.12,width*0.12),y=-height*0.48}
+  local leftBase={x=x-width*0.60,y=0}
+  local rightBase={x=x+width*0.62,y=0}
+  facet(item.static,shade(color,0.26),topLeft.x,topLeft.y,leftShoulder.x,leftShoulder.y,ridge.x,ridge.y)
+  facet(item.static,shade(color,0.15),topLeft.x,topLeft.y,topRight.x,topRight.y,ridge.x,ridge.y)
+  facet(item.static,shade(color,-0.05),topRight.x,topRight.y,rightShoulder.x,rightShoulder.y,ridge.x,ridge.y)
+  facet(item.static,shade(color,0.02),leftShoulder.x,leftShoulder.y,leftBase.x,0,ridge.x,ridge.y)
+  facet(item.static,shade(color,-0.22),ridge.x,ridge.y,leftBase.x,0,rightBase.x,0,rightShoulder.x,rightShoulder.y)
+end
+
+local function diamondCrystal(item,rng,x,height,width,lean,color)
+  local top={x=x+lean,y=-height}
+  local left={x=x-width,y=-height*range(rng,0.47,0.61)}
+  local right={x=x+width,y=-height*range(rng,0.43,0.58)}
+  local center={x=x+range(rng,-width*0.15,width*0.15),y=-height*range(rng,0.48,0.58)}
+  local bottom={x=x+lean*0.12,y=0}
+  facet(item.static,shade(color,0.25),top.x,top.y,left.x,left.y,center.x,center.y)
+  facet(item.static,shade(color,0.04),top.x,top.y,center.x,center.y,right.x,right.y)
+  facet(item.static,shade(color,-0.10),left.x,left.y,bottom.x,bottom.y,center.x,center.y)
+  facet(item.static,shade(color,-0.27),center.x,center.y,bottom.x,bottom.y,right.x,right.y)
+end
+
+local crystalBuilders={pointed=pointedCrystal,prism=prismCrystal,diamond=diamondCrystal}
+
+local function makeMineral(rng,o,item)
+  local count=math.max(1,math.min(o.crystals,7))
+  local arrangement={
+    {0.00,1.00,1.00}, {-0.28,0.70,0.68}, {0.28,0.66,0.75},
+    {-0.43,0.48,0.48}, {0.44,0.45,0.55}, {-0.12,0.43,0.43},
+    {0.15,0.38,0.38},
+  }
+  for index=1,count do
+    local p=arrangement[index]
+    local x=o.width*p[1]+range(rng,-2.5,2.5)
+    local height=o.height*p[3]*range(rng,0.91,1.08)
+    local width=o.width/math.max(3,count)*p[2]*range(rng,0.82,1.10)
+    local styles={"pointed","prism","diamond"}
+    local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
+    crystalBuilders[style](item,rng,x,height,width,
+      range(rng,-width*0.72,width*0.72),shade(o.color,range(rng,-0.10,0.14)))
+  end
+  -- A low host-rock plane masks the separate crystal bases and welds the
+  -- cluster into one grounded silhouette.
+  if o.baseVisible and o.baseHeight>0 then
+    local base=makeRockPiece(rng,o.width,o.height*o.baseHeight,0,o.baseColor,6,0.18)
+    for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
+  end
+  item.shadowWidth=o.width*0.48
+  item.selectY=-o.height*0.42
+  item.selectRadius=math.max(o.width,o.height)*0.58
+end
+
+local builders={bush=makeBush,flower=makeFlower,rock=makeRock,mineral=makeMineral}
+
+function Nature.new(kind,options)
+  local o=normalize(kind,options)
+  local self=setmetatable({
+    kind=kind,name=o.name,seed=o.seed,scale=o.scale,
+    shadow=o.shadow,
+    static={},animated={},flexible={},
+    rigidGroups={},
+  },Nature)
+  builders[kind](love.math.newRandomGenerator(o.seed),o,self)
+  return self
+end
+
+local function drawFacets(facets)
+  for _,triangle in ipairs(facets) do
+    love.graphics.setColor(triangle.color)
+    love.graphics.polygon("fill",triangle.points)
+  end
+end
+
+local function drawFlexibleFacets(facets,height,bend,lift,pixelGrid)
+  for _,triangle in ipairs(facets) do
+    local points={}
+    for index=1,#triangle.points,2 do
+      local x,y=triangle.points[index],triangle.points[index+1]
+      local exposure=math.max(0,math.min(1,-y/height))
+      exposure=exposure*exposure*(3-2*exposure)
+      local offsetX=bend*exposure
+      local offsetY=lift*exposure
+      if pixelGrid then
+        offsetX=math.floor(offsetX/pixelGrid+0.5)*pixelGrid
+        offsetY=math.floor(offsetY/pixelGrid+0.5)*pixelGrid
+      end
+      points[#points+1]=x+offsetX
+      points[#points+1]=y+offsetY
+    end
+    love.graphics.setColor(triangle.color)
+    love.graphics.polygon("fill",points)
+  end
+end
+
+local function drawShadow(width)
+  for layer=4,1,-1 do
+    love.graphics.setColor(0.13,0.15,0.16,0.018+(5-layer)*0.025)
+    love.graphics.ellipse("fill",0,3,width+layer*3,3+layer)
+  end
+end
+
+function Nature:draw(x,groundY,selected,fitScale,rendering)
+  love.graphics.push()
+  love.graphics.translate(x,groundY)
+  local totalScale=self.scale*(fitScale or 1)
+  love.graphics.scale(totalScale)
+  if self.shadow then drawShadow(self.shadowWidth) end
+  drawFacets(self.static)
+  for _,group in ipairs(self.rigidGroups) do
+    drawFacets(group.facets)
+    if group.edgeWidth>0 then
+      love.graphics.setLineWidth(group.edgeWidth/totalScale)
+      love.graphics.setLineJoin("bevel")
+      love.graphics.setColor(group.edgeColor)
+      love.graphics.line(group.edges[1])
+      love.graphics.setColor(group.edgeColor[1],group.edgeColor[2],group.edgeColor[3],
+        (group.edgeColor[4] or 1)*0.48)
+      love.graphics.setLineWidth(group.edgeWidth*0.82/totalScale)
+      for index=2,#group.edges do love.graphics.line(group.edges[index]) end
+    end
+  end
+  for index,group in ipairs(self.flexible) do
+    local time=rendering and rendering.elapsed or 0
+    local strength=rendering and rendering.windStrength or 0
+    local phase=self.seed*0.17+group.phase+index*0.41
+    local breeze=math.sin(time*1.28+phase)
+    local gust=math.sin(time*0.43+phase*1.61)*0.38
+    local bend=(breeze+gust)*strength*1.34*group.flex
+    local lift=math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex
+    if not rendering or (not rendering.windShader and not rendering.pixelWind) then
+      drawFacets(group.facets)
+    else
+      drawFlexibleFacets(group.facets,group.height,bend,lift,
+        rendering.pixelWind and rendering.pixelGrid or nil)
+    end
+  end
+  for index,group in ipairs(self.animated) do
+    love.graphics.push()
+    love.graphics.translate(group.x,group.y)
+    if rendering and rendering.pixelWind then
+      local wave=math.sin((rendering.elapsed or 0)*1.65+self.seed*0.17+index)
+      local grid=rendering.pixelGrid or 3
+      local offset=wave*(rendering.windStrength or 0)*0.55
+      love.graphics.translate(math.floor(offset/grid+0.5)*grid,0)
+    elseif rendering and rendering.windShader then
+      rendering.windShader:send("elapsed",rendering.elapsed or 0)
+      rendering.windShader:send("strength",(rendering.windStrength or 0)*0.65)
+      rendering.windShader:send("phase",self.seed*0.17+index)
+      love.graphics.setShader(rendering.windShader)
+    end
+    drawFacets(group.facets)
+    love.graphics.setShader()
+    love.graphics.pop()
+  end
+  if selected then
+    love.graphics.setColor(0.12,0.44,0.37,0.9)
+    love.graphics.setLineWidth(1.5/totalScale)
+    love.graphics.circle("line",0,self.selectY,self.selectRadius)
+  end
+  love.graphics.pop()
+end
+
+Nature.defaults=defaults
+
+return Nature

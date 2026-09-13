@@ -353,10 +353,12 @@ function Tree.new(options)
   options = Options.normalize(options)
   local self = setmetatable({}, Tree)
   local rng = love.math.newRandomGenerator(options.seed)
+  self.kind = "tree"
   self.seed = options.seed
   self.name = options.name
   self.trunkStyle = options.trunkStyle or "classic"
   self.scale = options.scale or 1
+  self.shadow = options.shadow
   self.lean = rng:random(-5, 5)
   self.trunkHeight = options.trunkHeight or rng:random(62, 78)
   self.trunkWidth = options.trunkWidth or rng:random(8, 12)
@@ -380,7 +382,7 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
   love.graphics.translate(x, groundY)
   love.graphics.scale(self.scale * (fitScale or 1))
 
-  drawSoftShadow(31)
+  if self.shadow then drawSoftShadow(31) end
 
   local trunkTopX = self.lean
   for _, facet in ipairs(self.wood) do

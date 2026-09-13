@@ -30,15 +30,19 @@ end
 
 ## Public functions
 
-`PolyTrees.new(options)` creates deterministic tree geometry. Supplying the same
-options and seed produces the same tree.
+`PolyTrees.new(options)` creates deterministic tree geometry. `newTree` is an
+explicit alias that can make mixed nature-kit code easier to read.
+
+`PolyTrees.newBush(options)`, `newFlower(options)`, `newRock(options)`, and
+`newMineral(options)` create the other asset families. Supplying the same
+constructor, options, and seed always produces the same geometry.
 
 `PolyTrees.newRenderer(options)` creates independent wind-animation state and
 loads the bundled shader. One renderer can draw any number of trees.
 
 `PolyTrees.defaults()` returns a fresh copy of the default tree options.
 
-`renderer:draw(tree, x, groundY, options)` draws a tree. Draw options are
+`renderer:draw(object, x, groundY, options)` draws any generated asset. Draw options are
 `scale` (additional scale multiplier) and `selected` (selection outline).
 
 `renderer:update(dt)` advances wind time. The renderer also exposes
@@ -62,6 +66,7 @@ loads the bundled shader. One renderer can draw any number of trees.
 | `branches` | `3` | Generated branch count |
 | `canopyLift` | `5` | Gap above nominal trunk top |
 | `lobeShape` | `nil` | Shape used by clustered crowns |
+| `shadow` | `true` | Draw the soft ground shadow |
 
 Shapes: `round`, `umbrella`, `column`, `pear`, `wild`, `broad`, `droop`,
 `conifer`, and `windswept`.
@@ -85,3 +90,97 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 Pixel canvas creation is intentionally left to the host application because it
 usually applies to an entire scene or layer. The gallery's `main.lua` shows a
 3x nearest-neighbor implementation.
+
+## Bush options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `seed`, `name`, `scale` | `1`, `"Bush"`, `1` | Identity and local scale |
+| `color` | green RGBA | Foliage base color |
+| `stemColor` | brown RGBA | Interior stem color |
+| `stemWidth` | `2` | Nominal interior stem half-width |
+| `width`, `height` | `72`, `42` | Overall proportions |
+| `lobes` | `3` | Overlapping foliage masses, up to 5 |
+| `sectors` | `8` | Facets around each foliage mass |
+| `shadow` | `true` | Draw the soft ground shadow |
+
+Bush foliage responds to both vector and pixel wind modes.
+
+## Flower options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `seed`, `name`, `scale` | `1`, `"Flower"`, `1` | Identity and local scale |
+| `color`, `centerColor` | pink, gold | Petal and center colors |
+| `stemColor` | green RGBA | Stem and leaf color |
+| `stemWidth` | `1.8` | Nominal stem half-width before seed variation |
+| `leaves`, `leafSize` | `2`, `1` | Leaves per stem and their scale multiplier |
+| `windFlex` | `1` | Per-flower bend multiplier; zero disables bending |
+| `height`, `spread` | `72`, `42` | Patch proportions |
+| `bloomSize` | `18` | Nominal flower-head radius |
+| `petals` | `7` | Petals per flower |
+| `flowers` | `3` | Stems in the patch, up to 7 |
+| `style` | `"mixed"` | `mixed`, `daisy`, `star`, `lotus`, or `tulip` blooms |
+| `shadow` | `true` | Draw the soft ground shadow |
+
+Flowers deform as one flexible mesh: stem bases remain rooted, displacement
+increases smoothly with height, and attached leaves and blooms follow the same
+bend. Pixel mode applies the same weighting with grid-snapped offsets.
+
+## Rock options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `seed`, `name`, `scale` | `1`, `"Rock"`, `1` | Identity and local scale |
+| `color` | gray RGBA | Stone base color |
+| `palette` | `false` | Optional RGBA list sampled by face-color groups |
+| `width`, `height` | `78`, `42` | Overall proportions |
+| `pieces` | `1` | Layered stones, up to 7 |
+| `sectors` | `7` | Silhouette/facet complexity |
+| `mergeChance` | `0.22` | Chance neighboring triangles share one color plane |
+| `edgeColor` | pale gray RGBA | Optional facet-line color |
+| `edgeWidth` | `0` | Facet-line width; zero disables outlines |
+| `shadow` | `true` | Draw the soft ground shadow |
+
+## Mineral options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `seed`, `name`, `scale` | `1`, `"Mineral"`, `1` | Identity and local scale |
+| `color` | cyan RGBA | Crystal base color |
+| `baseColor` | gray RGBA | Host-rock color |
+| `baseVisible` | `true` | Include the host-rock base |
+| `baseHeight` | `0.19` | Base height as a fraction of mineral height |
+| `width`, `height` | `58`, `76` | Cluster proportions |
+| `crystals` | `4` | Crystal points, up to 7 |
+| `style` | `"mixed"` | `mixed`, `pointed`, `prism`, or `diamond` bodies |
+| `shadow` | `true` | Draw the soft ground shadow independently of the base |
+
+## Color controls
+
+Every generated region has an explicit RGBA control:
+
+| Asset | Color options |
+| --- | --- |
+| Tree | `color`, `trunkColor` |
+| Bush | `color`, `stemColor` |
+| Flower | `color`, `centerColor`, `stemColor` |
+| Rock | `color`, optional multi-color `palette`, `edgeColor` |
+| Mineral | `color`, `baseColor` |
+
+For example, a rock can mix colors across its irregular face groups:
+
+```lua
+local rock = PolyTrees.newRock({
+  seed = 9,
+  color = {0.30, 0.31, 0.33, 1},
+  palette = {
+    {0.24, 0.28, 0.34, 1},
+    {0.42, 0.29, 0.22, 1},
+    {0.35, 0.38, 0.31, 1},
+  },
+})
+```
+
+All constructors validate unknown options and invalid values early. Rocks and
+minerals are intentionally rigid when wind is enabled.
