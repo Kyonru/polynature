@@ -230,6 +230,23 @@ local function makeCanopy(rng, style, baseColor, seed)
     points[index] = p
     heights[index] = rng:random(0, 25) / 100
   end
+  -- Detail where it shows: a ring of extra points just inside the outline breaks the silhouette
+  -- into small facets, while the interior keeps its few large, bold ones.
+  local rimClearance = spacing * 0.35
+  for index = 1, count do
+    local a, b = outline[index], outline[index % count + 1]
+    local inset = rng:random(82, 90) / 100
+    local x, y = (a.x + b.x) * 0.5 * inset, (a.y + b.y) * 0.5 * inset
+    local clear = insidePolygon(x, y, outline)
+    for _, p in ipairs(interior) do
+      if not clear then break end
+      if (p.x - x) ^ 2 + (p.y - y) ^ 2 < rimClearance * rimClearance then clear = false end
+    end
+    if clear then
+      points[#points + 1] = point(x, y)
+      heights[#points] = rng:random(10, 35) / 100
+    end
+  end
   -- The dome peaks up and to the left of centre, towards the light.
   local peakX, peakY = -width * 0.12, -height * 0.2
   for _, p in ipairs(interior) do

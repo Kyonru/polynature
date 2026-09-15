@@ -139,8 +139,12 @@ for _,species in ipairs(PolyTrees.species) do
 end
 for _,preset in ipairs(overview) do seedSubjects[#seedSubjects+1]=preset end
 local seedSubject=1
+-- The first match wins: species come first, and an overview preset can share a species' name.
 for index,subject in ipairs(seedSubjects) do
-  if subject.name:lower()==(os.getenv("TREES_SEEDS") or ""):lower() then seedSubject=index end
+  if subject.name:lower()==(os.getenv("TREES_SEEDS") or ""):lower() then
+    seedSubject=index
+    break
+  end
 end
 
 local function seedPresets()

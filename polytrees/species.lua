@@ -81,8 +81,8 @@ function makers.willow(seed)
     -- Arching branches with long, narrow curtains of leaves hanging from every tip.
     trunkHeight = between(seed, 1, 48, 60), trunkWidth = between(seed, 3, 9, 12),
     trunkColor = {0.31, 0.24, 0.17, 1},
-    width = between(seed, 4, 40, 50), height = between(seed, 5, 50, 60), branchLength = 0.8,
-    branchDepth = 2, branchSpread = between(seed, 6, 55, 70), branchReach = 125, branchRatio = 0.8,
+    width = between(seed, 4, 36, 44), height = between(seed, 5, 50, 60), branchLength = 0.75,
+    branchDepth = 2, branchSpread = between(seed, 6, 42, 55), branchReach = 105, branchRatio = 0.8,
     forkChance = 0.5, clumpSize = between(seed, 8, 0.26, 0.32), clumpAspect = between(seed, 9, 3.2, 3.8),
     clumpDroop = between(seed, 10, 0.45, 0.55), clumpShape = "droop", sectors = 9, rings = 2,
   }
@@ -129,10 +129,15 @@ end
 function makers.cypress(seed)
   local palette = paletteOf(seed, 2, needles, 1)
   return {
-    shape = "column", color = palette[1],
-    width = between(seed, 4, 24, 30), height = between(seed, 5, 74, 92),
-    trunkHeight = between(seed, 1, 20, 28), trunkWidth = between(seed, 3, 6, 8),
-    trunkColor = {0.27, 0.19, 0.13, 1}, branches = 1, sectors = 10, rings = 3,
+    -- A narrow flame: steep branches close about the trunk, each ending in a tall clump.
+    arrangement = "branched", color = palette[1], palette = paletteOf(seed, 2, needles, 2),
+    -- Clumps hang down over the wood below each tip, so the foliage reaches almost to the ground.
+    width = between(seed, 4, 26, 32), height = between(seed, 5, 80, 96), branchLength = 0.4,
+    trunkHeight = between(seed, 1, 12, 18), trunkWidth = between(seed, 3, 6, 8),
+    branchDepth = 2, branchSpread = between(seed, 6, 4, 7), branchReach = 14, branchRatio = 1.1,
+    forkChance = 0.1, clumpSize = between(seed, 8, 0.55, 0.62), clumpAspect = between(seed, 9, 2.6, 3.0),
+    clumpDroop = 0.15,
+    clumpShape = "column", trunkColor = {0.27, 0.19, 0.13, 1}, sectors = 9, rings = 2,
   }
 end
 
