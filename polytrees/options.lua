@@ -20,6 +20,7 @@ local defaults = {
   branches = 3,
   canopyLift = 5,
   trunkStyle = "classic",
+  view = "side",
   shadow = true,
 }
 
@@ -140,6 +141,7 @@ function Options.normalize(input)
   optionalNumber("clumpDroop", -2, 2)
   optionalNumber("tiers", 2, 8, true)
   optionalNumber("detail", Detail.minimum, Detail.maximum)
+  assert(result.view == "side" or result.view == "top", "view must be side or top")
   if result.palette ~= nil then
     assert(type(result.palette) == "table" and #result.palette > 0, "palette must be a list of colors")
     local palette = {}

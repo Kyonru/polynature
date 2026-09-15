@@ -183,10 +183,11 @@ local hoveredPage = nil
 local seedOffset = 0
 -- Triangles on the current page, for the header.
 local pageTriangles = 0
+local triangleCounts = {}
 local selected = nil
 local hovered = nil
 local layout = {}
-local titleFont, labelFont, smallFont
+local titleFont, labelFont, smallFont, tinyFont
 local captureRequested = os.getenv("TREES_CAPTURE") ~= nil
 -- TREES_SELECT selects an asset by its number on the page, for captures.
 local selectOnStart = tonumber(os.getenv("TREES_SELECT") or "")
@@ -199,6 +200,18 @@ local postChains = {
   {label = "PAINT+OUTLINE", "paint", "outline"},
 }
 local postIndex = 1
+-- H cycles shadows: none, each asset's soft ground shadow, or cast shadows laid out from the light.
+-- TREES_SHADOWS=soft or cast starts with one, for captures.
+local shadowModes = {"none", "soft", "cast"}
+local shadowIndex = 1
+for index, mode in ipairs(shadowModes) do
+  if mode == os.getenv("TREES_SHADOWS") then shadowIndex = index end
+end
+local function shadowMode()
+  return shadowModes[shadowIndex]
+end
+-- F switches between side view and top view; TREES_VIEW=top starts from above, for captures.
+local topView = os.getenv("TREES_VIEW") == "top"
 -- Themes G cycles through; TREES_THEME starts with one, for captures.
 local themeNames = {false, "spring", "autumn", "night", "desert"}
 local themeIndex = 1
@@ -227,6 +240,7 @@ local function rebuildTrees()
       trees[index] = PolyTrees.new({
         seed = 1709 + index * 103 + seedOffset, name = preset.name, species = preset.species,
         scale = preset.fixedScale or 0.88 + (index % 4) * 0.035, theme = activeTheme,
+        view = topView and "top" or nil,
       })
     elseif kind=="tree" then
       trees[index] = PolyTrees.new({
@@ -235,6 +249,7 @@ local function rebuildTrees()
       -- Under a theme the preset's own colours step aside, so the theme shows.
       color = not activeTheme and preset.color or nil,
       theme = activeTheme,
+      view = topView and "top" or nil,
       shape = preset.shape,
       width = preset.width,
       height = preset.height,
@@ -256,6 +271,7 @@ local function rebuildTrees()
         if key ~= "kind" and key ~= "fixedScale" then options[key] = value end
       end
       options.seed = 1709 + index * 103 + seedOffset
+      options.view = topView and "top" or nil
       if activeTheme then
         options.theme = activeTheme
         for _, key in ipairs({"color", "stemColor", "centerColor", "baseColor", "palette"}) do options[key] = nil end
@@ -270,8 +286,11 @@ local function rebuildTrees()
       trees[index] = constructors[kind](options)
     end
   end
-  pageTriangles = 0
-  for _, object in ipairs(trees) do pageTriangles = pageTriangles + object:triangleCount() end
+  pageTriangles, triangleCounts = 0, {}
+  for index, object in ipairs(trees) do
+    triangleCounts[index] = object:triangleCount()
+    pageTriangles = pageTriangles + triangleCounts[index]
+  end
 end
 
 local function setPage(index)
@@ -285,6 +304,7 @@ local function makeFonts()
   titleFont = love.graphics.newFont(24)
   labelFont = love.graphics.newFont(13)
   smallFont = love.graphics.newFont(12)
+  tinyFont = love.graphics.newFont(10)
 end
 
 -- The light circles the scene in the screen plane: an angle in degrees (0 from the right, 90
@@ -335,10 +355,124 @@ function love.resize()
   pixelCanvas = nil
 end
 
+-- The toolbar: every setting as a button showing its value. A click steps it forward and a
+-- right-click back; `key` (and `back`, for a setting with one) does the same from the keyboard.
+local function stepIndex(index, count, direction)
+  return (index - 1 + direction) % count + 1
+end
+
+local function titleCase(text)
+  return (text:lower():gsub("^%l", string.upper))
+end
+
+local colorStyles = {"rich", "classic", "toon"}
+local surfaces = {"plain", "facets"}
+
+local controls = {
+  {key = "f", label = "View", value = function() return topView and "Top" or "Side" end,
+    step = function() topView = not topView; rebuildTrees() end},
+  {key = "p", label = "Render", value = function() return pixelMode and "Pixel" or "Vector" end,
+    step = function() pixelMode = not pixelMode; renderer:setPixelMode(pixelMode) end},
+  {key = "w", label = "Wind", hint = "W [ ]", value = function()
+    return renderer.windEnabled and string.format("%.1f", renderer.windStrength) or "Off"
+  end, step = function() renderer:toggleWind() end},
+  {key = "h", label = "Shadows", value = function() return titleCase(shadowMode()) end,
+    step = function(direction) shadowIndex = stepIndex(shadowIndex, #shadowModes, direction) end},
+  {key = ".", back = ",", label = "Light", hint = ", .", value = function()
+    return string.format("%d°", math.floor(lightAngle + 0.5) % 360)
+  end, step = function(direction) lightAngle = (lightAngle + 22.5 * direction) % 360; applyLight() end},
+  {key = "c", label = "Color", value = function() return titleCase(PolyTrees.getColorStyle()) end,
+    step = function(direction)
+      local current = 1
+      for index, name in ipairs(colorStyles) do
+        if name == PolyTrees.getColorStyle() then current = index end
+      end
+      PolyTrees.setColorStyle(colorStyles[stepIndex(current, #colorStyles, direction)])
+    end},
+  {key = "o", label = "Surface", value = function() return titleCase(renderer:getSurface()) end,
+    step = function(direction)
+      local current = renderer:getSurface() == "facets" and 2 or 1
+      renderer:setSurface(surfaces[stepIndex(current, #surfaces, direction)])
+    end},
+  {key = "b", label = "Post", value = function() return titleCase(postChains[postIndex].label) end,
+    step = function(direction)
+      postIndex = stepIndex(postIndex, #postChains, direction)
+      post = postIndex > 1 and PolyTrees.newPost(postChains[postIndex]) or nil
+    end},
+  {key = "g", label = "Theme", value = function() return titleCase(themeNames[themeIndex] or "none") end,
+    step = function(direction)
+      themeIndex = stepIndex(themeIndex, #themeNames, direction)
+      activeTheme = themeNames[themeIndex] and PolyTrees.newTheme(themeNames[themeIndex]) or nil
+      renderer:setTheme(activeTheme)
+      rebuildTrees()
+    end},
+  {key = "t", label = "Detail", value = function() return string.format("%g", PolyTrees.getDetail()) end,
+    step = function(direction)
+      local current = PolyTrees.getDetail()
+      local chosen = direction > 0 and detailSteps[1] or detailSteps[#detailSteps]
+      if direction > 0 then
+        for _, detail in ipairs(detailSteps) do
+          if detail > current + 1e-6 then chosen = detail; break end
+        end
+      else
+        for index = #detailSteps, 1, -1 do
+          if detailSteps[index] < current - 1e-6 then chosen = detailSteps[index]; break end
+        end
+      end
+      PolyTrees.setDetail(chosen)
+      rebuildTrees()
+    end},
+  {key = "space", label = "Regenerate", hint = "Space", action = true,
+    step = function() seedOffset = seedOffset + 10000; rebuildTrees() end},
+  {key = "s", label = "Screenshot", action = true,
+    step = function() love.graphics.captureScreenshot(screenshotName()) end},
+}
+
+-- Places the toolbar buttons and page tabs, wrapping them onto more rows in a narrow window, and
+-- returns where the header ends.
+local headerRects = {controls = {}, bottom = 0}
+local function layoutHeader(width)
+  local left, right = 34, width - 34
+  -- Actions sit on the title row, from the right; settings fill the toolbar below.
+  local actionsRight = right
+  for index = #controls, 1, -1 do
+    local control = controls[index]
+    if control.action then
+      local hint = control.hint or control.key:upper()
+      local buttonWidth = labelFont:getWidth(control.label) + tinyFont:getWidth(hint) + 38
+      actionsRight = actionsRight - buttonWidth
+      headerRects.controls[index] = {x = actionsRight, y = 18, width = buttonWidth, height = 32, hint = hint}
+      actionsRight = actionsRight - 6
+    end
+  end
+  local x, y = left, 64
+  for index, control in ipairs(controls) do
+    if not control.action then
+      local hint = control.hint or control.key:upper()
+      local buttonWidth = math.max(88, tinyFont:getWidth(control.label:upper()) + tinyFont:getWidth(hint) + 36,
+        labelFont:getWidth(control.value()) + 24)
+      if x + buttonWidth > right and x > left then x, y = left, y + 44 end
+      headerRects.controls[index] = {x = x, y = y, width = buttonWidth, height = 38, hint = hint}
+      x = x + buttonWidth + 6
+    end
+  end
+  x, y = left, y + 38 + 14
+  headerRects.tabsY = y
+  pageRects = {}
+  for index, page in ipairs(pages) do
+    local tabWidth = smallFont:getWidth(index .. "  " .. page.name) + 26
+    if x + tabWidth > right and x > left then x, y = left, y + 34 end
+    pageRects[index] = {x = x, y = y, width = tabWidth, height = 28}
+    x = x + tabWidth + 4
+  end
+  headerRects.bottom = y + 28 + 10
+  return headerRects.bottom
+end
+
 local function calculateLayout(width, height)
   local marginX = math.max(28, width * 0.035)
-  local top = 132
-  local bottom = 42
+  local top = layoutHeader(width) + 8
+  local bottom = 44
   local columns = 6
   local rows = math.max(4, math.ceil(#trees / columns))
   local cellWidth = (width - marginX * 2) / columns
@@ -367,80 +501,64 @@ local function treeAt(x, y)
   end
 end
 
+local function inside(rect, x, y)
+  return rect and x >= rect.x and x < rect.x + rect.width and y >= rect.y and y < rect.y + rect.height
+end
+local hoveredControl = nil
+
 function love.mousemoved(x, y)
-  hoveredPage=nil
-  for index,rect in ipairs(pageRects) do
-    if x>=rect.x and x<rect.x+rect.width and y>=rect.y and y<rect.y+rect.height then
-      hoveredPage=index
-      break
-    end
+  hoveredPage, hoveredControl = nil, nil
+  for index, rect in ipairs(pageRects) do
+    if inside(rect, x, y) then hoveredPage = index; break end
+  end
+  for index, rect in ipairs(headerRects.controls) do
+    if inside(rect, x, y) then hoveredControl = index; break end
   end
   hovered = treeAt(x, y)
 end
 
 function love.mousepressed(x, y, button)
-  if button == 1 then
-    for index,rect in ipairs(pageRects) do
-      if x>=rect.x and x<rect.x+rect.width and y>=rect.y and y<rect.y+rect.height then
-        setPage(index)
-        return
-      end
+  for index, rect in ipairs(headerRects.controls) do
+    if inside(rect, x, y) then
+      if button == 1 or button == 2 then controls[index].step(button == 1 and 1 or -1) end
+      return
     end
-    -- Clicking the selected asset again, or empty space, clears the selection.
-    local hit = treeAt(x, y)
-    selected = hit ~= selected and hit or nil
   end
+  if button ~= 1 then return end
+  for index, rect in ipairs(pageRects) do
+    if inside(rect, x, y) then
+      setPage(index)
+      return
+    end
+  end
+  -- Clicking the selected asset again, or empty space, clears the selection.
+  local hit = treeAt(x, y)
+  selected = hit ~= selected and hit or nil
 end
 
 function love.keypressed(key)
-  if key == "escape" then love.event.quit() end
+  if key == "escape" then love.event.quit() return end
+  for _, control in ipairs(controls) do
+    if key == control.key then control.step(1) return end
+    if key == control.back then control.step(-1) return end
+  end
   if key=="left" or key=="a" then
     setPage(currentPage-1)
   elseif key=="right" or key=="d" or key=="tab" then
     setPage(currentPage+1)
   elseif tonumber(key) and tonumber(key)>=1 and tonumber(key)<=#pages then
     setPage(tonumber(key))
-  elseif key == "space" or key == "r" then
+  elseif key == "r" then
     seedOffset = seedOffset + 10000
     rebuildTrees()
-  elseif key == "s" then
-    love.graphics.captureScreenshot(screenshotName())
-  elseif key == "p" then
-    pixelMode = not pixelMode
-    renderer:setPixelMode(pixelMode)
-  elseif key == "w" then
-    renderer:toggleWind()
   elseif key == "[" then
     renderer:setWindStrength(renderer.windStrength - 0.8)
   elseif key == "]" then
     renderer:setWindStrength(renderer.windStrength + 0.8)
-  elseif key == "t" then
-    local current, nextDetail = PolyTrees.getDetail(), detailSteps[1]
-    for _, step in ipairs(detailSteps) do
-      if step > current + 1e-6 then nextDetail = step; break end
-    end
-    PolyTrees.setDetail(nextDetail)
-    rebuildTrees()
-  elseif key == "c" then
-    local styles = {rich = "classic", classic = "toon", toon = "rich"}
-    PolyTrees.setColorStyle(styles[PolyTrees.getColorStyle()] or "rich")
-  elseif key == "g" then
-    themeIndex = themeIndex % #themeNames + 1
-    activeTheme = themeNames[themeIndex] and PolyTrees.newTheme(themeNames[themeIndex]) or nil
-    renderer:setTheme(activeTheme)
-    rebuildTrees()
-  elseif key == "b" then
-    postIndex = postIndex % #postChains + 1
-    post = postIndex > 1 and PolyTrees.newPost(postChains[postIndex]) or nil
-  elseif key == "o" then
-    renderer:setSurface(renderer:getSurface() == "plain" and "facets" or "plain")
   elseif key == "v" then
     seedSubject = seedSubject % #seedSubjects + 1
     refreshSeeds()
     setPage(seedsPage)
-  elseif key == "," or key == "." then
-    lightAngle = (lightAngle + (key == "." and 22.5 or -22.5)) % 360
-    applyLight()
   elseif key == "-" or key == "=" then
     lightHeight = math.max(-0.4, math.min(2, lightHeight + (key == "=" and 0.2 or -0.2)))
     applyLight()
@@ -455,45 +573,86 @@ function love.update(dt)
   end
 end
 
+local ink, accent, muted = {0.105, 0.13, 0.12}, {0.12, 0.38, 0.30}, {0.40, 0.44, 0.41}
+
+local function withThousands(number)
+  local text, count = tostring(math.floor(number)), 1
+  while count > 0 do text, count = text:gsub("^(%d+)(%d%d%d)", "%1,%2") end
+  return text
+end
+
+-- A key hint in a small outlined cap, right-aligned at `right`.
+local function drawKeyCap(text, right, y)
+  love.graphics.setFont(tinyFont)
+  local capWidth = tinyFont:getWidth(text) + 8
+  love.graphics.setColor(muted[1], muted[2], muted[3], 0.4)
+  love.graphics.rectangle("line", right - capWidth + 0.5, y + 0.5, capWidth - 1, 14, 3, 3)
+  love.graphics.setColor(muted[1], muted[2], muted[3], 0.9)
+  love.graphics.printf(text, right - capWidth, y + 1, capWidth, "center")
+end
+
 local function drawHeader(width)
-  love.graphics.setColor(0.105, 0.13, 0.12, 1)
+  love.graphics.setColor(ink)
   love.graphics.setFont(titleFont)
-  love.graphics.print("LOW-POLY NATURE KIT", 34, 25)
+  love.graphics.print("Low-Poly Nature Kit", 34, 20)
   love.graphics.setFont(smallFont)
-  love.graphics.setColor(0.30, 0.34, 0.31, 1)
-  local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
-  local wind = renderer.windEnabled
-    and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
-  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  C color  ·  O surface  ·  B post  ·  G theme  ·  T detail  ·  S screenshot", 36, 59)
-  love.graphics.setColor(0.12, 0.38, 0.30, 1)
-  local light = string.format("%s COLOR  ·  %s SURFACE  ·  %s POST  ·  %s THEME  ·  DETAIL %.2f  ·  %d TRIANGLES",
-    PolyTrees.getColorStyle():upper(), renderer:getSurface():upper(), postChains[postIndex].label,
-    (themeNames[themeIndex] or "no"):upper(), PolyTrees.getDetail(), pageTriangles)
-  love.graphics.printf(rendererLabel .. "  ·  " .. wind .. "  ·  " .. light, 0, 31, width - 35, "right")
-  pageRects={}
-  local x=34
-  for index,page in ipairs(pages) do
-    local tabWidth=smallFont:getWidth(page.name)+28
-    pageRects[index]={x=x,y=87,width=tabWidth,height=29}
-    if index==currentPage then
-      love.graphics.setColor(0.12,0.38,0.30,0.13)
-      love.graphics.rectangle("fill",x,87,tabWidth,29,8,8)
-    elseif index==hoveredPage then
-      love.graphics.setColor(1,1,1,0.58)
-      love.graphics.rectangle("fill",x,87,tabWidth,29,8,8)
+  love.graphics.setColor(muted)
+  love.graphics.printf(string.format("%d assets  ·  %s triangles", #trees, withThousands(pageTriangles)),
+    0, headerRects.tabsY + 7, width - 34, "right")
+
+  love.graphics.setLineWidth(1)
+  for index, control in ipairs(controls) do
+    local rect = headerRects.controls[index]
+    local hot = hoveredControl == index
+    love.graphics.setColor(1, 1, 1, hot and 0.95 or 0.6)
+    love.graphics.rectangle("fill", rect.x, rect.y, rect.width, rect.height, 9, 9)
+    love.graphics.setColor(ink[1], ink[2], ink[3], hot and 0.24 or 0.1)
+    love.graphics.rectangle("line", rect.x + 0.5, rect.y + 0.5, rect.width - 1, rect.height - 1, 9, 9)
+    if control.action then
+      love.graphics.setFont(labelFont)
+      love.graphics.setColor(accent)
+      love.graphics.print(control.label, rect.x + 12, rect.y + math.floor((rect.height - labelFont:getHeight()) / 2))
+      drawKeyCap(rect.hint, rect.x + rect.width - 9, rect.y + math.floor((rect.height - 14) / 2))
+    else
+      love.graphics.setFont(tinyFont)
+      love.graphics.setColor(muted)
+      love.graphics.print(control.label:upper(), rect.x + 11, rect.y + 5)
+      love.graphics.setFont(labelFont)
+      love.graphics.setColor(accent)
+      love.graphics.print(control.value(), rect.x + 11, rect.y + 18)
+      drawKeyCap(rect.hint, rect.x + rect.width - 7, rect.y + 5)
     end
-    love.graphics.setColor(0.16,0.31,0.26,index==currentPage and 1 or 0.58)
-    love.graphics.printf(string.format("%d  %s",index,page.name),x,95,tabWidth,"center")
-    x=x+tabWidth+5
   end
-  love.graphics.setColor(0.17, 0.32, 0.27, 0.18)
-  love.graphics.rectangle("fill", 34, 124, width - 68, 1)
+
+  love.graphics.setFont(smallFont)
+  for index, page in ipairs(pages) do
+    local rect = pageRects[index]
+    if index == currentPage then
+      love.graphics.setColor(accent)
+      love.graphics.rectangle("fill", rect.x, rect.y, rect.width, rect.height, 8, 8)
+      love.graphics.setColor(1, 1, 1, 1)
+    else
+      if index == hoveredPage then
+        love.graphics.setColor(1, 1, 1, 0.75)
+        love.graphics.rectangle("fill", rect.x, rect.y, rect.width, rect.height, 8, 8)
+      end
+      love.graphics.setColor(ink[1], ink[2], ink[3], index == hoveredPage and 0.9 or 0.6)
+    end
+    love.graphics.printf(index .. "  " .. page.name, rect.x, rect.y + 7, rect.width, "center")
+  end
+  love.graphics.setColor(ink[1], ink[2], ink[3], 0.1)
+  love.graphics.rectangle("fill", 34, headerRects.bottom, width - 68, 1)
 end
 
 -- The selected asset gets an outline in the gallery's green, the silhouette traced by the outline
 -- post effect: the asset is drawn alone into a transparent canvas the size of the current target,
 -- and the effect draws it back with its outline.
 local selectionPost, selectionCanvas
+-- Where an asset stands in its cell: on the ground line from the side, in the middle from above.
+local function anchorY(box)
+  return topView and box.top + box.height * 0.46 or box.groundY
+end
+
 local function drawSelected(tree, box, fitScale)
   local target = love.graphics.getCanvas()
   local width, height = love.graphics.getDimensions()
@@ -507,7 +666,7 @@ local function drawSelected(tree, box, fitScale)
   love.graphics.push("all")
   love.graphics.setCanvas(selectionCanvas)
   love.graphics.clear(0, 0, 0, 0)
-  renderer:draw(tree, box.x, box.groundY, {scale = fitScale})
+  renderer:draw(tree, box.x, anchorY(box), {scale = fitScale, shadow = shadowMode() == "soft"})
   love.graphics.pop()
   love.graphics.push("all")
   love.graphics.origin()
@@ -517,44 +676,72 @@ end
 
 local function drawGallery()
   local visualHeights = {tree=145,bush=66,flower=104,rock=72,mineral=104}
+  local function fitScale(tree, box)
+    if topView then
+      local left, top, right, bottom = tree:bounds()
+      return math.min(1, box.width * 0.7 / math.max(1, right - left), box.height * 0.62 / math.max(1, bottom - top))
+    end
+    return math.min(1, box.height * 0.72 / ((visualHeights[tree.kind] or 145) * tree.scale))
+  end
+  if shadowMode() == "cast" then
+    renderer:beginShadows()
+    for index, tree in ipairs(trees) do
+      local box = layout[index]
+      renderer:drawShadow(tree, box.x, anchorY(box), {scale = fitScale(tree, box)})
+    end
+    renderer:endShadows()
+  end
   for index, tree in ipairs(trees) do
     local box = layout[index]
-    local fitScale = math.min(1, box.height * 0.72 /
-      ((visualHeights[tree.kind] or 145) * tree.scale))
-    if hovered == index and selected ~= index then
-      love.graphics.setColor(1, 1, 1, 0.3)
-      love.graphics.rectangle("fill", box.left + 5, box.top + 4,
-        box.width - 10, box.height - 8, 12, 12)
-    end
     if selected == index then
-      drawSelected(tree, box, fitScale)
+      drawSelected(tree, box, fitScale(tree, box))
     else
-      renderer:draw(tree, box.x, box.groundY, {scale = fitScale})
+      renderer:draw(tree, box.x, anchorY(box), {scale = fitScale(tree, box), shadow = shadowMode() == "soft"})
     end
   end
 end
 
-local function drawInterface(width)
+-- Cards behind the hovered and selected assets, drawn straight to the screen so post effects and
+-- pixel mode leave them alone.
+local function drawCards()
+  for index in ipairs(trees) do
+    local box = layout[index]
+    local x, y, w, h = box.left + 5, box.top + 4, box.width - 10, box.height - 8
+    if selected == index then
+      love.graphics.setColor(accent[1], accent[2], accent[3], 0.07)
+      love.graphics.rectangle("fill", x, y, w, h, 12, 12)
+      love.graphics.setColor(accent[1], accent[2], accent[3], 0.35)
+      love.graphics.setLineWidth(1.5)
+      love.graphics.rectangle("line", x, y, w, h, 12, 12)
+    elseif hovered == index then
+      love.graphics.setColor(1, 1, 1, 0.5)
+      love.graphics.rectangle("fill", x, y, w, h, 12, 12)
+    end
+  end
+end
+
+local function drawInterface(width, height)
   drawHeader(width)
   for index, tree in ipairs(trees) do
     local box = layout[index]
+    local labelY = box.top + box.height - 24
     love.graphics.setFont(labelFont)
     if selected == index then
-      love.graphics.setColor(0.12, 0.44, 0.37, 1)
-      love.graphics.printf(string.format("%02d  %s  ·  seed %d", index, tree.name, tree.seed),
-        box.left, box.top + box.height - 22, box.width, "center")
+      love.graphics.setColor(accent)
+      love.graphics.printf(string.format("%02d  %s", index, tree.name), box.left, labelY - 8, box.width, "center")
+      love.graphics.setFont(tinyFont)
+      love.graphics.setColor(muted)
+      love.graphics.printf(string.format("seed %d  ·  %s triangles", tree.seed, withThousands(triangleCounts[index] or 0)),
+        box.left, labelY + 9, box.width, "center")
     else
-      love.graphics.setColor(0.27, 0.30, 0.27, hovered == index and 0.95 or 0.58)
-      love.graphics.printf(string.format("%02d  %s", index, tree.name),
-        box.left, box.top + box.height - 22, box.width, "center")
+      love.graphics.setColor(ink[1], ink[2], ink[3], hovered == index and 0.9 or 0.5)
+      love.graphics.printf(string.format("%02d  %s", index, tree.name), box.left, labelY, box.width, "center")
     end
   end
-end
-
-local function drawScene(width, height)
-  calculateLayout(width, height)
-  drawGallery()
-  drawInterface(width)
+  love.graphics.setFont(smallFont)
+  love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)
+  love.graphics.print("Click an asset to select it  ·  right-click a setting to step back  ·  "
+    .. "- / = light height  ·  V seeds subject  ·  Esc quit", 34, height - 26)
 end
 
 local function ensurePixelCanvas(width, height)
@@ -569,26 +756,28 @@ end
 
 function love.draw()
   local width, height = love.graphics.getDimensions()
+  calculateLayout(width, height)
+  drawCards()
   if pixelMode then
-    calculateLayout(width, height)
     ensurePixelCanvas(width, height)
+    -- Transparent, so the cards show through and a post effect can find the assets' silhouettes.
     love.graphics.setCanvas(pixelCanvas)
-    -- Transparent under a post effect, so it can find the assets' silhouettes.
-    if post then love.graphics.clear(0, 0, 0, 0) else love.graphics.clear(0.955, 0.948, 0.925, 1) end
+    love.graphics.clear(0, 0, 0, 0)
     love.graphics.push()
     love.graphics.scale(1 / pixelScale)
     drawGallery()
     love.graphics.pop()
     love.graphics.setCanvas()
-    love.graphics.setColor(1, 1, 1, 1)
     if post then
       post:apply(pixelCanvas, 0, 0, pixelScale, pixelScale)
     else
+      love.graphics.push("all")
+      love.graphics.setBlendMode("alpha", "premultiplied")
+      love.graphics.setColor(1, 1, 1, 1)
       love.graphics.draw(pixelCanvas, 0, 0, 0, pixelScale, pixelScale)
+      love.graphics.pop()
     end
-    drawInterface(width)
   elseif post then
-    calculateLayout(width, height)
     if not sceneCanvas or sceneCanvas:getWidth() ~= width or sceneCanvas:getHeight() ~= height then
       sceneCanvas = love.graphics.newCanvas(width, height)
     end
@@ -597,10 +786,10 @@ function love.draw()
     drawGallery()
     love.graphics.setCanvas()
     post:apply(sceneCanvas, 0, 0)
-    drawInterface(width)
   else
-    drawScene(width, height)
+    drawGallery()
   end
+  drawInterface(width, height)
 
   if captureRequested and not captureQueued then
     captureQueued = true

@@ -180,17 +180,20 @@ local function makeCanopy(rng, style, baseColor, seed)
       radius = radius * (index % 2 == 0 and 0.74 or 1.1)
     end
     local x, y = math.cos(angle) * radius, math.sin(angle) * radius
-    if y > 0 then y = y * 0.72 end
-    x = x + lean * (-y / height)
-    if style.shape == "conifer" then
-      local vertical = clamp((y / height + 1) * 0.5, 0, 1)
-      x = x * (0.18 + vertical * 0.95)
-      y = y - height * 0.04
-    elseif style.shape == "windswept" then
-      x = x + (-y / height) * width * 0.27
-      y = y + math.max(0, math.abs(x) / width - 0.30) * height * 0.12
-    elseif style.shape == "droop" then
-      y = y + math.abs(x / width) ^ 1.7 * height * 0.24
+    -- From the side the underside is flattened and the shape bends; from above a crown stays round.
+    if not style.top then
+      if y > 0 then y = y * 0.72 end
+      x = x + lean * (-y / height)
+      if style.shape == "conifer" then
+        local vertical = clamp((y / height + 1) * 0.5, 0, 1)
+        x = x * (0.18 + vertical * 0.95)
+        y = y - height * 0.04
+      elseif style.shape == "windswept" then
+        x = x + (-y / height) * width * 0.27
+        y = y + math.max(0, math.abs(x) / width - 0.30) * height * 0.12
+      elseif style.shape == "droop" then
+        y = y + math.abs(x / width) ^ 1.7 * height * 0.24
+      end
     end
     outline[index] = point(x, y)
   end
@@ -253,6 +256,7 @@ local function makeCanopy(rng, style, baseColor, seed)
   end
   -- The dome peaks up and to the left of centre, towards the light.
   local peakX, peakY = -width * 0.12, -height * 0.2
+  if style.top then peakX, peakY = 0, 0 end
   for _, p in ipairs(interior) do
     points[#points + 1] = p
     local dx, dy = (p.x - peakX) / width, (p.y - peakY) / height
@@ -275,9 +279,16 @@ local function makeCanopy(rng, style, baseColor, seed)
       -- Colour noise, and the lower crown sitting in its own shade, ride on top of the light,
       -- which follows the facet's normal (see lighting.lua).
       local bias = colorDistance(seed, cx, cy) * 0.14 - 0.07
-      if cy > height * 0.12 then bias = bias - 0.1 end
+      if cy > height * 0.12 and not style.top then bias = bias - 0.1 end
       triangles[#triangles + 1] = Lighting.newFacet({a.x, a.y, b.x, b.y, c.x, c.y}, baseColor,
         nx / length, ny / length, nz / length, bias, canopyLimit)
+      if style.top then
+        -- Seen from above, the dome is the crown's real shape: its heights sit on top of `topBase`.
+        local base, thickness = style.topBase or 0, style.topThickness or height
+        triangles[#triangles].heights = {
+          base + heights[t[1]] * thickness, base + heights[t[2]] * thickness, base + heights[t[3]] * thickness,
+        }
+      end
     end
   end
   return triangles
@@ -561,6 +572,225 @@ local function makeBranched(rng, tree, options)
   return canopies, wood
 end
 
+-- Top view. The tree is seen from straight above: crowns sit on the ground plane around the trunk,
+-- and every point records its height above the ground, so wind sways the tops further and cast
+-- shadows fall away from the light by height. A crown's `width` is its diameter from above and its
+-- `height` how deep it is.
+local function topStyle(options, overrides)
+  local style = copyStyle(options, overrides)
+  style.top = true
+  style.height = style.width
+  return style
+end
+
+-- A trunk's shadow: a spine from the ground to `top`, drawn edge-on so it covers nothing from above,
+-- which a cast shadow stretches out along the ground. Two spines, across each other, so one always
+-- shows whichever way the light falls.
+local function trunkSpine(wood, tree, x, y, top)
+  local w = tree.trunkWidth * 0.35
+  for _, axis in ipairs({{1, 0}, {0, 1}}) do
+    local ax, ay = axis[1] * w, axis[2] * w
+    local spine = Lighting.newFacet({x - ax, y - ay, x + ax, y + ay, x + ax, y + ay, x - ax, y - ay},
+      tree.trunkColor, 0, 0, 1)
+    spine.heights = {0, 0, top, top}
+    wood[#wood + 1] = spine
+  end
+end
+
+local function makeTopTrunk(tree)
+  local wood = {}
+  trunkSpine(wood, tree, 0, 0, tree.trunkHeight)
+  local points, heights = {}, {}
+  for index = 1, 8 do
+    local angle = (index - 1) / 8 * tau
+    points[#points + 1] = math.cos(angle) * tree.trunkWidth * 0.5
+    points[#points + 1] = math.sin(angle) * tree.trunkWidth * 0.5
+    heights[index] = tree.trunkHeight * 0.6
+  end
+  local disc = Lighting.newFacet(points, shade(tree.trunkColor, 0.08), 0, 0, 1)
+  disc.heights = heights
+  wood[#wood + 1] = disc
+  return wood
+end
+
+-- A tiered conifer from above: a stepped pyramid of three or four broad needle stars, each smaller,
+-- higher and clearly lighter than the one below and turned half a point, so every layer shows as a
+-- band of points around the next. A dark ring just outside each upper tier is the shade it casts on
+-- the tier beneath, which marks the step between layers.
+local function makeTopTiers(rng, tree, options)
+  local facets = {}
+  local tiers = clamp(math.floor(options.tiers or 4), 3, 4)
+  local detail = options.detail or 1
+  local points = math.max(5, math.floor(7 * math.sqrt(detail) + 0.5))
+  local radius = options.width * 0.8
+  local turn = rng:random() * tau
+  local depth = options.height / tiers
+  local function add(list, color, heights, nx, ny, nz)
+    local item = Lighting.newFacet(list, color, nx, ny, nz)
+    item.heights = heights
+    facets[#facets + 1] = item
+  end
+  for tier = 1, tiers do
+    local share = (tier - 1) / tiers
+    local outer = radius * (1 - share * 0.8)
+    local inner = outer * 0.74
+    local base = tree.trunkHeight * 0.45 + options.height * share
+    local peak = base + depth * 1.35
+    local color = shade(options.color, 0.02 + share * 0.5)
+    local angle0 = turn + (tier % 2) * tau / points * 0.5
+    if tier > 1 then
+      -- Round, so it fans into triangles cleanly.
+      local ring, heights = {}, {}
+      for index = 1, points * 2 do
+        local angle = angle0 + (index - 1) / (points * 2) * tau
+        ring[#ring + 1], ring[#ring + 2] = math.cos(angle) * outer * 1.08, math.sin(angle) * outer * 1.08
+        heights[index] = base - depth * 0.2
+      end
+      add(ring, shade(options.color, -0.4), heights, 0, 0, 1)
+    end
+    for index = 1, points do
+      local angle = angle0 + (index - 1) / points * tau + (rng:random() - 0.5) * 0.1
+      local halfStep = tau / points * 0.5
+      local reach = outer * (0.94 + rng:random() * 0.12)
+      local c, s = math.cos(angle), math.sin(angle)
+      local tipX, tipY = c * reach, s * reach
+      local leftX, leftY = math.cos(angle - halfStep) * inner, math.sin(angle - halfStep) * inner
+      local rightX, rightY = math.cos(angle + halfStep) * inner, math.sin(angle + halfStep) * inner
+      local px, py = -s, c
+      local tone = shade(color, (rng:random() - 0.5) * 0.04)
+      local lowInner = base + depth * 0.4
+      -- Gently tilted, so light models each point without drowning the step between tiers.
+      add({0, 0, leftX, leftY, tipX, tipY}, tone, {peak, lowInner, base},
+        Lighting.unit(c * 0.32 - px * 0.22, s * 0.32 - py * 0.22, 1))
+      add({0, 0, tipX, tipY, rightX, rightY}, tone, {peak, base, lowInner},
+        Lighting.unit(c * 0.32 + px * 0.22, s * 0.32 + py * 0.22, 1))
+    end
+  end
+  -- The leader at the very top.
+  local tuft, top = radius * 0.1, tree.trunkHeight * 0.45 + options.height + depth * 0.35
+  for index = 1, 4 do
+    local angle = turn + (index - 1) / 4 * tau
+    local c, s = math.cos(angle), math.sin(angle)
+    local c2, s2 = math.cos(angle + tau / 4), math.sin(angle + tau / 4)
+    add({0, 0, c * tuft, s * tuft, c2 * tuft, s2 * tuft}, shade(options.color, 0.5),
+      {top, top - depth * 0.4, top - depth * 0.4}, Lighting.unit((c + c2) * 0.3, (s + s2) * 0.3, 1))
+  end
+  return facets
+end
+
+local function makeTopCanopies(rng, tree, options)
+  local canopies = {}
+  local function add(style, color, seed, x, y)
+    canopies[#canopies + 1] = {x = x, y = y, triangles = makeCanopy(rng, style, color, seed)}
+  end
+  if options.arrangement == "tiered" then
+    canopies[1] = {x = 0, y = 0, triangles = makeTopTiers(rng, tree, options)}
+  elseif options.arrangement == "clustered" then
+    local turn = rng:random() * tau
+    for index = 1, 3 do
+      local angle = turn + (index - 1) / 3 * tau
+      add(topStyle(options, {
+        shape = options.lobeShape or "wild", width = options.width * 0.62,
+        sectors = math.max(7, (options.sectors or 10) - 2), rings = options.rings or 2,
+        topBase = tree.trunkHeight * 0.75 + index * options.height * 0.08, topThickness = options.height * 0.7,
+      }), shade(options.color, (index - 2) * 0.06), options.seed + 31 * index,
+        math.cos(angle) * options.width * 0.3, math.sin(angle) * options.width * 0.3)
+    end
+  else
+    add(topStyle(options, {
+      shape = options.shape == "conifer" and "spiky" or options.shape,
+      topBase = tree.trunkHeight * 0.75, topThickness = options.height,
+    }), options.color, options.seed, 0, 0)
+  end
+  return canopies
+end
+
+-- Branched crowns from above: the same kind of branching, grown in three dimensions. Each fork turns
+-- its branches around the trunk as well as away from it, so they spread out in every direction,
+-- and clumps are drawn lowest first.
+local function makeTopBranched(rng, tree, options)
+  local depth = options.branchDepth or 3
+  local spread = math.rad(options.branchSpread or 38)
+  local reach = math.rad(options.branchReach or 95)
+  local ratio = options.branchRatio or 0.72
+  local segments, forks, tips = {}, {}, {}
+  local function grow(x, y, h, elevation, azimuth, length, width, level)
+    local across = math.sin(elevation) * length
+    local endX, endY = x + math.cos(azimuth) * across, y + math.sin(azimuth) * across
+    local endH = h + math.cos(elevation) * length
+    local taper = level == 0 and (options.trunkTaper or 0.66) or 0.66
+    segments[#segments + 1] = {x, y, h, endX, endY, endH, width, width * taper}
+    if level == depth then
+      tips[#tips + 1] = {x = endX, y = endY, h = endH}
+      return
+    end
+    if level == depth - 1 then forks[#forks + 1] = {x = endX, y = endY, h = endH} end
+    local count = rng:random() < (options.forkChance or 0.3) and 3 or 2
+    local childLength = level == 0 and options.height * (options.branchLength or 0.42) or length * ratio
+    local turn = rng:random() * tau
+    for index = 1, count do
+      local childAzimuth
+      if level == 0 then
+        childAzimuth = turn + (index - 1) / count * tau
+      else
+        childAzimuth = azimuth + ((index - 1) / (count - 1) * 2 - 1) * 0.9 + (rng:random() - 0.5) * 0.5
+      end
+      local childElevation = clamp(elevation + spread * (0.75 + rng:random() * 0.5), 0, reach)
+      grow(endX, endY, endH, childElevation, childAzimuth, childLength * (0.8 + rng:random() * 0.35),
+        width * taper, level + 1)
+    end
+  end
+  grow(0, 0, 0, 0, 0, tree.trunkHeight, tree.trunkWidth * 0.5, 0)
+
+  local palette = options.palette or {options.color}
+  local size = options.width * (options.clumpSize or 0.5)
+  local aspect = options.clumpAspect or 0.8
+  local droop = options.clumpDroop or 0
+  -- Hanging foliage, a willow's curtains, spreads around its branch from above, so drooping clumps
+  -- cover more ground than their width alone.
+  local cover = 1 + droop * math.min(aspect, 4) * 0.5
+  local clumps = {}
+  local function clump(spot, scale, color, salt)
+    local width = size * scale
+    local style = topStyle(options, {
+      shape = options.clumpShape or "wild", width = width * cover, sectors = math.max(7, options.sectors - 2),
+      rings = 2, topBase = spot.h - width * aspect * (0.4 + droop), topThickness = width * aspect * 0.8,
+    })
+    clumps[#clumps + 1] = {x = spot.x, y = spot.y, base = style.topBase,
+      triangles = makeCanopy(rng, style, color, options.seed + salt)}
+  end
+  for index, fork in ipairs(forks) do
+    clump(fork, 1.1 + rng:random() * 0.25, shade(palette[rng:random(#palette)], -0.14), 211 + index * 17)
+  end
+  for index, tip in ipairs(tips) do
+    clump(tip, 0.8 + rng:random() * 0.4, shade(palette[rng:random(#palette)], (rng:random() - 0.5) * 0.12),
+      401 + index * 29)
+  end
+  table.sort(clumps, function(a, b) return a.base < b.base end)
+
+  -- Branches from above: each split along its length, the halves tilted to their own sides, so a
+  -- branch reads as round.
+  local wood = {}
+  trunkSpine(wood, tree, 0, 0, tree.trunkHeight)
+  for _, s in ipairs(segments) do
+    local dx, dy = s[4] - s[1], s[5] - s[2]
+    local length = math.sqrt(dx * dx + dy * dy)
+    if length > 0.5 then
+      local px, py = -dy / length, dx / length
+      local w1, w2 = s[7], s[8]
+      local left = Lighting.newFacet({s[1], s[2], s[1] + px * w1, s[2] + py * w1, s[4] + px * w2, s[5] + py * w2,
+        s[4], s[5]}, tree.trunkColor, Lighting.unit(px * 0.7, py * 0.7, 1))
+      left.heights = {s[3], s[3], s[6], s[6]}
+      local right = Lighting.newFacet({s[1], s[2], s[4], s[5], s[4] - px * w2, s[5] - py * w2,
+        s[1] - px * w1, s[2] - py * w1}, tree.trunkColor, Lighting.unit(-px * 0.7, -py * 0.7, 1))
+      right.heights = {s[3], s[6], s[6], s[3]}
+      wood[#wood + 1] = left
+      wood[#wood + 1] = right
+    end
+  end
+  return clumps, wood
+end
+
 function Tree.new(options)
   options = Options.normalize(options)
   options.detail = Detail.resolve(options.detail)
@@ -577,7 +807,17 @@ function Tree.new(options)
   self.trunkWidth = options.trunkWidth or rng:random(8, 12)
   self.trunkColor = options.trunkColor or {0.32, 0.18, 0.09, 1}
   local branched = options.arrangement == "branched"
-  if branched then
+  self.view = options.view or "side"
+  if self.view == "top" then
+    -- Seen from above, crowns are placed on the ground plane around the trunk's base.
+    self.lean, self.canopyY = 0, 0
+    if branched then
+      self.canopies, self.wood = makeTopBranched(rng, self, options)
+    else
+      self.canopies = makeTopCanopies(rng, self, options)
+      self.wood = makeTopTrunk(self)
+    end
+  elseif branched then
     -- Clumps sit where the branches end; the crown space starts at the top of the trunk.
     self.canopyY = -self.trunkHeight
     self.canopies, self.wood = makeBranched(rng, self, options)
@@ -597,16 +837,36 @@ function Tree.new(options)
     end
   end
   self.crownTop, self.crownBottom = crownTop, crownBottom
-  if not branched then self.wood = makeWood(rng, self, options) end
+  if not branched and self.view ~= "top" then self.wood = makeWood(rng, self, options) end
   Lighting.shape(self.wood)
+  -- The tallest point, which wind in top view sways by its full lean.
+  local maxHeight = 1
+  for _, list in ipairs({self.wood}) do
+    for _, facet in ipairs(list) do
+      for _, h in ipairs(facet.heights or {}) do maxHeight = math.max(maxHeight, h) end
+    end
+  end
+  for _, canopy in ipairs(self.canopies) do
+    for _, facet in ipairs(canopy.triangles) do
+      for _, h in ipairs(facet.heights or {}) do maxHeight = math.max(maxHeight, h) end
+    end
+  end
+  self.maxHeight = maxHeight
   return self
 end
 
-local function drawSoftShadow(width)
+-- A soft shadow on the ground: a flat ellipse from the side, a round pool under the crown from
+-- above, `width` across.
+local function drawSoftShadow(width, top)
   for layer = 5, 1, -1 do
     local amount = (6 - layer) / 5
-    love.graphics.setColor(0.13, 0.15, 0.16, 0.018 + amount * 0.035)
-    love.graphics.ellipse("fill", 0, 4, width + layer * 5, 5 + layer * 2)
+    if top then
+      love.graphics.setColor(0.13, 0.15, 0.16, 0.012 + amount * 0.02)
+      love.graphics.ellipse("fill", 3, 4, width * 0.75 + layer * 3, width * 0.75 + layer * 3)
+    else
+      love.graphics.setColor(0.13, 0.15, 0.16, 0.018 + amount * 0.035)
+      love.graphics.ellipse("fill", 0, 4, width + layer * 5, 5 + layer * 2)
+    end
   end
 end
 
@@ -643,7 +903,14 @@ function Tree:draw(x, groundY, fitScale, rendering)
   love.graphics.translate(x, groundY)
   love.graphics.scale(self.scale * (fitScale or 1))
 
-  if self.shadow then drawSoftShadow(31) end
+  if self.shadow and not (rendering and (rendering.shadowPass or rendering.softShadow == false)) then
+    if self.view == "top" then
+      local left, top, right, bottom = self:bounds()
+      drawSoftShadow(math.min(right - left, bottom - top) * 0.5 / self.scale, true)
+    else
+      drawSoftShadow(31)
+    end
+  end
 
   if material then
     -- Wind bends the mesh the same way in both render modes; pixel mode only snaps the movement
@@ -661,13 +928,23 @@ function Tree:draw(x, groundY, fitScale, rendering)
       lean = (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6
     end
     local send = Materials.send
-    send(material, "windMode", 1)
-    send(material, "lean", lean)
-    send(material, "lift", 0)
-    send(material, "bendBase", self.canopyY + self.crownBottom)
-    send(material, "bendSpan", math.max(1, self.crownBottom - self.crownTop))
-    send(material, "ease", 0)
+    if self.view == "top" then
+      local leanX, leanY = Materials.topLean(rendering, self.seed)
+      send(material, "windMode", 3)
+      send(material, "topLean", {leanX, leanY})
+      send(material, "heightSpan", self.maxHeight)
+      send(material, "topView", 1)
+    else
+      send(material, "windMode", 1)
+      send(material, "lean", lean)
+      send(material, "lift", 0)
+      send(material, "bendBase", self.canopyY + self.crownBottom)
+      send(material, "bendSpan", math.max(1, self.crownBottom - self.crownTop))
+      send(material, "ease", 0)
+      send(material, "topView", 0)
+    end
     send(material, "grid", rendering and rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
+    send(material, "groundOffset", 0)
     love.graphics.setShader(material)
   end
   love.graphics.setColor(1, 1, 1, 1)

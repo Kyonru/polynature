@@ -16,7 +16,12 @@ function Renderer.new(options)
   self.windEnabled = options.windEnabled ~= false
   self.pixelMode = options.pixelMode or false
   self.pixelGrid = options.pixelGrid or 3
-  self.windDirection = math.max(-1, math.min(1, options.windDirection or 0))
+  local wind = options.windDirection
+  if type(wind) == "table" then
+    self:setWindDirection(wind.x or wind[1] or 0, wind.y or wind[2] or 0)
+  else
+    self:setWindDirection(wind or 0, 0)
+  end
   self.shaderPath = options.shaderPath
   -- nil follows PolyTrees.setColorStyle.
   self.colorStyle = options.colorStyle
@@ -66,10 +71,16 @@ function Renderer:setWindStrength(strength)
   self.windStrength = math.max(0, math.min(12, strength))
 end
 
--- -1 to 1: which way the wind blows. 0 sways evenly both ways; otherwise everything leans that
--- way, as far as the size says, and gusts push it further.
-function Renderer:setWindDirection(direction)
-  self.windDirection = math.max(-1, math.min(1, direction))
+-- Which way the wind blows, each axis from -1 to 1: x across the screen and y into it. 0 sways
+-- evenly both ways; otherwise everything leans that way, as far as the size says, and gusts push
+-- it further. Side view uses x; y is for views that look down on the ground.
+function Renderer:setWindDirection(x, y)
+  self.windDirection = math.max(-1, math.min(1, x or 0))
+  self.windDirectionY = math.max(-1, math.min(1, y or 0))
+end
+
+function Renderer:getWindDirection()
+  return self.windDirection, self.windDirectionY
 end
 
 -- Where the light comes from, as a direction in screen space: x right, y down, z towards the
@@ -149,21 +160,80 @@ function Renderer:setTheme(theme)
   self.theme = theme.isTheme and theme or nil
 end
 
-function Renderer:draw(object, x, groundY, options)
-  options = options or {}
-  local material = self:getMaterial()
-  if material then
-    Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
-  end
-  object:draw(x, groundY, options.scale, {
+local function rendering(self, material, softShadow, shadowPass)
+  return {
     material = material,
     wind = self.windEnabled,
     pixelWind = self.windEnabled and self.pixelMode,
     pixelGrid = self.pixelGrid,
     windStrength = self.windStrength,
     windDirection = self.windDirection,
+    windDirectionY = self.windDirectionY,
     elapsed = self.elapsed,
-  })
+    softShadow = softShadow,
+    shadowPass = shadowPass,
+  }
+end
+
+-- Draws an asset. Options: `scale`, an extra scale multiplier, and `shadow = false` to leave out
+-- the asset's own soft ground shadow, as when drawing cast shadows instead.
+function Renderer:draw(object, x, groundY, options)
+  options = options or {}
+  local material = self:getMaterial()
+  if material then
+    Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
+  end
+  object:draw(x, groundY, options.scale, rendering(self, material, options.shadow))
+end
+
+-- Starts collecting cast shadows: they go to a canvas the size of the current target, so shadows
+-- that overlap darken the ground once. Draw every asset's shadow, call endShadows, then draw the
+-- assets themselves.
+function Renderer:beginShadows()
+  local target = love.graphics.getCanvas()
+  local width, height = love.graphics.getDimensions()
+  if target then width, height = target:getDimensions() end
+  if not self.shadowCanvas or self.shadowCanvas:getWidth() ~= width or self.shadowCanvas:getHeight() ~= height then
+    self.shadowCanvas = love.graphics.newCanvas(width, height)
+    self.shadowCanvas:setFilter("nearest", "nearest")
+  end
+  self.shadowTarget = target
+  love.graphics.setCanvas(self.shadowCanvas)
+  love.graphics.clear(0, 0, 0, 0)
+end
+
+-- An asset's cast shadow: its silhouette laid flat on the ground and stretched away from the
+-- light, swaying with the wind. Call between beginShadows and endShadows.
+function Renderer:drawShadow(object, x, groundY, options)
+  options = options or {}
+  local material = self:getMaterial()
+  if not material then return end
+  Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
+  -- A light up and to the left throws shadows to the right, longer as the light gets lower.
+  local skew = math.max(-2.5, math.min(2.5, -self.lightX / math.max(-self.lightY, 0.25)))
+  local length = self.styleValues.shadowLength or 0.6
+  Materials.send(material, "shadowSkew", skew * length)
+  -- Seen from above, a shadow falls away from the light along the ground, further the lower it is.
+  -- Shorter by default than from the side, so tall assets still read as standing on their shadow.
+  local height = math.max(self.lightZ, 0.2)
+  local reach = self.styleValues.topShadowLength or 0.3
+  Materials.send(material, "shadowOffset", {-self.lightX / height * reach, -self.lightY / height * reach})
+  Materials.send(material, "shadowPass", 1)
+  object:draw(x, groundY, options.scale, rendering(self, material, false, true))
+  Materials.send(material, "shadowPass", 0)
+end
+
+-- Lays the collected shadows over the ground at `shadowOpacity`.
+function Renderer:endShadows()
+  love.graphics.setCanvas(self.shadowTarget)
+  self.shadowTarget = nil
+  love.graphics.push("all")
+  love.graphics.origin()
+  love.graphics.setBlendMode("alpha", "premultiplied")
+  local opacity = self.styleValues.shadowOpacity or 0.3
+  love.graphics.setColor(opacity, opacity, opacity, opacity)
+  love.graphics.draw(self.shadowCanvas, 0, 0)
+  love.graphics.pop()
 end
 
 return Renderer

@@ -10,11 +10,24 @@ varying vec4 vLit;
 varying vec3 vCorner;
 varying vec4 vShade;
 
+// 1 while drawing a cast shadow (see renderer:drawShadow): the mesh is laid flat on the ground,
+// stretched away from the light, and drawn in shadowColor.
+uniform float shadowPass;
+
 #ifdef VERTEX
 attribute vec4 FacetBase;
 attribute vec3 FacetNormal;
 attribute vec4 FacetShade;
 attribute vec3 FacetCorner;
+attribute float FacetHeight;
+
+// Top view: 1 for assets seen from straight above, whose vertices carry their height above the
+// ground. windMode 3 moves each point along `topLean` by its share of `heightSpan`, so higher
+// parts sway further; a cast shadow shifts each point by `shadowOffset` per unit of height.
+uniform float topView;
+uniform vec2 topLean;
+uniform float heightSpan;
+uniform vec2 shadowOffset;
 
 // Wind. windMode 0 leaves the mesh still; 1 bends it by height, with nothing at `bendBase`
 // and the full `lean` and `lift` at `bendSpan` above it (eased when `ease` is 1, snapped to
@@ -30,6 +43,14 @@ uniform float elapsed;
 uniform float strength;
 uniform float phase;
 uniform float direction;
+
+// Cast shadows. `groundOffset` is how far the mesh's own origin sits below the asset's ground
+// line (bush lobes are drawn from their centres), so heights are measured from the ground;
+// `shadowSkew` is how far sideways the shadow runs per unit of height, and `shadowSquash` how
+// flat it lies.
+uniform float groundOffset;
+uniform float shadowSkew;
+uniform float shadowSquash;
 
 // Light: a unit direction in screen space (x right, y down, z towards the viewer). A facet
 // facing it by `lightNeutral` is unshaded; `lightGain` sets how strongly facing changes that.
@@ -78,6 +99,20 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
         vertex_position.x += (sway + flutter * 0.16) * strength * 1.75 * exposure;
         vertex_position.y += flutter * strength * 0.24 * exposure;
     }
+    if (windMode == 3) {
+        vec2 offset = topLean * clamp(FacetHeight / max(heightSpan, 0.0001), 0.0, 1.0);
+        if (grid > 0.0) offset = floor(offset / grid + 0.5) * grid;
+        vertex_position.xy += offset;
+    }
+    if (shadowPass > 0.5) {
+        if (topView > 0.5) {
+            vertex_position.xy += shadowOffset * FacetHeight;
+        } else {
+            float height = max(0.0, -(vertex_position.y + groundOffset));
+            vertex_position.x += height * shadowSkew;
+            vertex_position.y = -height * shadowSquash - groundOffset;
+        }
+    }
 
     float facing = dot(FacetNormal, lightDirection);
     float amount = clamp((facing - lightNeutral) * lightGain, FacetShade.y, FacetShade.z);
@@ -94,6 +129,8 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
 #endif
 
 #ifdef PIXEL
+uniform vec4 shadowColor;
+
 // Whatever the surface declares for itself.
 //SURFACE_DECLARATIONS
 
@@ -104,6 +141,7 @@ vec4 surface(vec4 lit, vec3 corner, vec4 shade, vec2 screen) {
 }
 
 vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords) {
+    if (shadowPass > 0.5) return shadowColor * color;
     return surface(vLit, vCorner, vShade, screen_coords) * color;
 }
 #endif

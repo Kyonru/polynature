@@ -67,6 +67,13 @@ Materials.values = {
   toonBands = 3,
   outlineColor = {0.06, 0.07, 0.09, 0.85},
   outlineWidth = 1,
+  -- Cast shadows: colour, how strongly they darken the ground, how far they stretch from the light
+  -- (from the side, and from above), and how flat they lie.
+  shadowColor = {0.06, 0.08, 0.10, 1},
+  shadowOpacity = 0.3,
+  shadowLength = 0.6,
+  topShadowLength = 0.3,
+  shadowSquash = 0.2,
 }
 
 local templates, shaders = {}, {}
@@ -130,6 +137,21 @@ function Materials.shader(colorStyle, surface, path)
   end
   shaders[key] = shader
   return shader
+end
+
+-- The sideways lean of a top-view asset's highest point, as x and y, for a renderer's wind. Still
+-- air sways gently both ways on both axes; a wind direction leans everything downwind, and gusts
+-- push it further rather than back.
+function Materials.topLean(rendering, seed)
+  if not (rendering and rendering.wind) then return 0, 0 end
+  local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
+  local phase = (seed % 997) / 71
+  local breezeX = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
+  local breezeY = math.sin(time * 1.37 + phase * 1.3) + math.sin(time * 0.41 + phase * 2.1) * 0.38
+  local dx, dy = rendering.windDirection or 0, rendering.windDirectionY or 0
+  local leanX = breezeX * (1 - math.abs(dx)) * 0.6 + dx * (1 + 0.45 * breezeX)
+  local leanY = breezeY * (1 - math.abs(dy)) * 0.6 + dy * (1 + 0.45 * breezeY)
+  return leanX * strength * 1.2, leanY * strength * 1.2
 end
 
 -- Sends a uniform the shader actually uses; the GLSL compiler drops unused ones.

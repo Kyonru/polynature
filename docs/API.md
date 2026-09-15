@@ -43,14 +43,15 @@ number of assets.
 
 `PolyTrees.defaults()` returns a fresh copy of the default tree options.
 
-`renderer:draw(object, x, groundY, options)` draws any generated asset. The one draw option is
-`scale`, an additional scale multiplier. Highlighting a selected asset is left to the application;
+`renderer:draw(object, x, groundY, options)` draws any generated asset. Draw options are `scale`,
+an additional scale multiplier, and `shadow = false`, which leaves out the asset's own soft ground
+shadow (for example when drawing cast shadows instead). Highlighting a selected asset is left to the application;
 the gallery outlines it with the `outline` post effect, drawing just that asset into a canvas.
 
 `renderer:update(dt)` advances wind time. The renderer also exposes `setWindEnabled`, `toggleWind`,
 `setWindStrength`, `setWindDirection`, `setLight`, `getLight`, `setPixelMode`, `setColorStyle`,
 `getColorStyle`, `setSurface`, `getSurface`, `setStyleValue`, `getStyleValue`, `setGrade`,
-`setLightColors`, `setTheme`, and `getMaterial` (which returns the compiled shader, or nil and the
+`setLightColors`, `setTheme`, `getWindDirection`, `beginShadows`, `drawShadow`, `endShadows`, and `getMaterial` (which returns the compiled shader, or nil and the
 compile error, also kept in `renderer.shaderError`).
 
 ### Drawing and bounds
@@ -59,7 +60,7 @@ Each asset draws from meshes rather than one call per facet: a tree is a single 
 flowers, rocks and minerals one per part. Meshes are built the first time an asset is drawn, since
 they need a graphics context, and never change afterwards. Every vertex carries its facet's base
 colour, the direction the facet faces, its shade adjustments, a random value and which corner of
-its triangle it is, 64 bytes a vertex. One material shader (`shaders/material.glsl`) then moves
+its triangle it is, and its height above the ground in top view: 68 bytes a vertex. One material shader (`shaders/material.glsl`) then moves
 the mesh for wind and lights it, so wind, light, colour style and grade are all shader uniforms
 and cost nothing to change. Pixel mode only snaps the wind's movement to its grid.
 
@@ -155,6 +156,45 @@ love.graphics.setCanvas()
 post:apply(layer, 0, 0)
 ```
 
+### Top view
+
+Every asset takes `view = "side"` (the default) or `view = "top"`, seen from straight above. It is
+chosen when the asset is built, and everything else (species, detail, themes, colour styles,
+surfaces, post effects, shadows) works the same in both. From above:
+
+- Tree crowns are round domes over the trunk, which mostly hides beneath them; a tree's `width` is
+  its crown's diameter and its `height` how deep the crown is. Clustered crowns sit around the
+  trunk, tiered ones stack as rings of needles, and branched crowns grow their branches in three
+  dimensions, so they spread out in every direction with the highest clumps drawn last.
+- Bushes are lobes gathered around a middle, rocks round stones cut into faces and highest in the
+  middle, flowers leaf rosettes with blooms at the height of their stems (tulips become cups and
+  spikes clusters), and minerals shards radiating from a rock base.
+- Every vertex keeps its height above the ground. Wind moves each point along the renderer's wind
+  direction (both axes) by its share of the asset's height, so tops sway further than rims, and a
+  cast shadow shifts each point away from the light by its height.
+- An asset's origin is the base of its trunk or stem on the ground plane, rather than its foot on a
+  ground line. Sorting assets for drawing, by that origin's y for instance, is left to the game.
+
+### Cast shadows
+
+Cast shadows lay each asset's silhouette flat on the ground and stretch it away from the light,
+longer as the light gets lower, swaying with the wind. In top view they fall along the ground away
+from the light, each point shifted by its height. Draw every asset's shadow first, between
+`renderer:beginShadows()` and `renderer:endShadows()`, then the assets themselves with
+`shadow = false`. The shadows collect in a canvas the size of the current target and are laid over
+the ground once, so overlapping shadows darken it once rather than stacking.
+
+```lua
+renderer:beginShadows()
+for _, entry in ipairs(scene) do renderer:drawShadow(entry.asset, entry.x, entry.y) end
+renderer:endShadows()
+for _, entry in ipairs(scene) do renderer:draw(entry.asset, entry.x, entry.y, {shadow = false}) end
+```
+
+Style values: `shadowColor` (`{0.06, 0.08, 0.10, 1}`), `shadowOpacity` (`0.3`), `shadowLength`
+(`0.6`, how far shadows stretch from the side), `topShadowLength` (`0.3`, how far they fall per unit of
+height in top view) and `shadowSquash` (`0.2`, how flat they lie).
+
 ### Themes and colour grading
 
 A theme holds a scene's colours: palettes for `foliage`, `bark`, `stone`, `blooms`, `bloomCenters`
@@ -173,6 +213,7 @@ by `tintAmount`. Missing fields go back to no change, so `renderer:setGrade()` c
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `seed` | `1` | Deterministic numeric seed |
+| `view` | `"side"` | `side`, or `top` to see the tree from straight above; see Top view |
 | `species` | `nil` | A kind of tree whose settings for the seed fill in first; see Species |
 | `detail` | default | Triangle density from 0.1 to 4; see Detail |
 | `name` | `"Tree"` | Consumer-facing name |
@@ -240,7 +281,7 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | `windEnabled` | `true` | Enables canopy movement |
 | `windStrength` | `3.2` | Wind amplitude, clamped from 0 to 12 |
 | `light` | `{x = -0.55, y = -0.62, z = 0.56}` | Direction the light comes from, as `{x, y, z}` or `{x =, y =, z =}`; see Lighting |
-| `windDirection` | `0` | -1 to 1: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further |
+| `windDirection` | `0` | -1 to 1, or `{x, y}`: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further. Side view uses x |
 | `colorStyle` | follows `PolyTrees.setColorStyle` | `rich`, `classic`, `toon`, or a registered style |
 | `surface` | `"plain"` | `plain`, `facets`, or a registered surface |
 | `styleValues` | built-in defaults | Values for style and surface uniforms, such as `toonBands` or `outlineColor` |

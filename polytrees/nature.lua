@@ -66,7 +66,7 @@ local function normalize(kind, input)
     end
   end
   for key,value in pairs(input) do
-    assert(base[key]~=nil or key=="detail" or key=="theme", "unknown "..kind.." option: "..tostring(key))
+    assert(base[key]~=nil or key=="detail" or key=="theme" or key=="view", "unknown "..kind.." option: "..tostring(key))
     result[key]=value
   end
   result.detail=Detail.resolve(input.detail)
@@ -115,6 +115,8 @@ local function normalize(kind, input)
       and result.baseHeight<=1, "baseHeight must be between 0 and 1")
   end
   if result.shadow~=nil then assert(type(result.shadow)=="boolean","shadow must be boolean") end
+  result.view=result.view or "side"
+  assert(result.view=="side" or result.view=="top", "view must be side or top")
   if result.baseVisible~=nil then
     assert(type(result.baseVisible)=="boolean","baseVisible must be boolean")
   end
@@ -468,7 +470,7 @@ end
 
 -- A bush lobe: a lumpy outline, flattened underneath, filled with irregular facets and lit as a
 -- dome, like a small tree crown rather than a fan of wedges from one centre.
-makeLobe=function(rng,width,height,sectors,color)
+makeLobe=function(rng,width,height,sectors,color,top)
   local boundary={}
   local count=scaled(math.max(9,sectors+3),5)
   local phase=range(rng,0,tau)
@@ -476,7 +478,7 @@ makeLobe=function(rng,width,height,sectors,color)
     local angle=(index-1)/count*tau+range(rng,-0.1,0.1)
     local radius=(0.9+0.1*math.sin(angle*3+phase))*range(rng,0.88,1.08)
     local y=math.sin(angle)*height*0.5*radius
-    if y>0 then y=y*0.6 end
+    if y>0 and not top then y=y*0.6 end
     boundary[index]={x=math.cos(angle)*width*0.5*radius,y=y}
   end
   local points={}
@@ -501,6 +503,8 @@ makeLobe=function(rng,width,height,sectors,color)
   -- Heights for a dome peaking up and to the left of centre; the rim stays low.
   local heights={}
   local peakX,peakY=-width*0.08,-height*0.18
+  -- Seen from above (`top` = {base =, thickness =}), the dome peaks in the middle and is real height.
+  if top then peakX,peakY=0,0 end
   local depth=math.min(width,height)
   for index,p in ipairs(points) do
     if index<=count then
@@ -523,6 +527,10 @@ makeLobe=function(rng,width,height,sectors,color)
       if length<1e-9 then nx,ny,nz,length=0,0,1,1 end
       facets[#facets+1]=Lighting.newFacet({a.x,a.y,b.x,b.y,c.x,c.y},color,
         nx/length,ny/length,nz/length,range(rng,-0.05,0.05),lobeLimit)
+      if top then
+        facets[#facets].heights={top.base+heights[triangle[1]]*top.thickness,
+          top.base+heights[triangle[2]]*top.thickness,top.base+heights[triangle[3]]*top.thickness}
+      end
     end
   end
   return facets
@@ -591,18 +599,30 @@ end
 -- A rock piece carved rather than scattered: a convex outline is cut by a few straight lines into
 -- flat faces, each lit as one plane leaning outwards from the middle of the rock, so it reads as
 -- chiselled stone with sharp edges between the faces. More `mergeChance` means fewer, larger faces.
-local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palette)
-  local boundary={{x=x-width*0.50,y=0}}
-  local topCount=math.max(4,math.min(7,sectors-1))
-  for index=1,topCount do
-    local amount=(index-1)/(topCount-1)
-    local arch=math.sin(amount*math.pi)^0.72
-    boundary[#boundary+1]={
-      x=x+mix(-width*0.47,width*0.47,amount)+range(rng,-width*0.035,width*0.035),
-      y=-height*(0.20+arch*range(rng,0.67,1.02)),
-    }
+local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palette,topY)
+  local boundary
+  if topY then
+    -- From above (centred on x, topY): a round outline `width` across, highest in the middle.
+    boundary={}
+    local corners=math.max(5,math.min(9,sectors))
+    for index=1,corners do
+      local angle=(index-1)/corners*tau+range(rng,-0.2,0.2)
+      local radius=width*0.5*range(rng,0.8,1.08)
+      boundary[index]={x=x+math.cos(angle)*radius,y=topY+math.sin(angle)*radius*0.9}
+    end
+  else
+    boundary={{x=x-width*0.50,y=0}}
+    local topCount=math.max(4,math.min(7,sectors-1))
+    for index=1,topCount do
+      local along=(index-1)/(topCount-1)
+      local arch=math.sin(along*math.pi)^0.72
+      boundary[#boundary+1]={
+        x=x+mix(-width*0.47,width*0.47,along)+range(rng,-width*0.035,width*0.035),
+        y=-height*(0.20+arch*range(rng,0.67,1.02)),
+      }
+    end
+    boundary[#boundary+1]={x=x+width*0.50,y=0}
   end
-  boundary[#boundary+1]={x=x+width*0.50,y=0}
 
   local hull=convexHull(boundary)
   local regions={hull}
@@ -636,18 +656,24 @@ local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palett
   outline[#outline+1]=hull[1].x
   outline[#outline+1]=hull[1].y
   edges[1]=outline
-  local middleX,middleY=x,-height*0.45
+  local middleX,middleY=x,topY or -height*0.45
+  local spanY,lift=topY and width*0.5 or height*0.5,topY and 0 or 0.3
+  local function heightAt(p)
+    local dx,dy=(p.x-x)/(width*0.5),(p.y-(topY or 0))/(width*0.5)
+    return height*math.max(0,1-math.sqrt(dx*dx+dy*dy))^0.6
+  end
   for _,region in ipairs(regions) do
     local cx,cy=polygonCenter(region)
     -- Faces lean outwards from the middle and a little upwards, each by its own amount.
     local nx,ny,nz=Lighting.unit(
       (cx-middleX)/(width*0.5)*0.9+range(rng,-0.3,0.3),
-      (cy-middleY)/(height*0.5)*0.9-0.3+range(rng,-0.3,0.3),1)
+      (cy-middleY)/spanY*0.9-lift+range(rng,-0.3,0.3),1)
     local faceColor=palette and palette[rng:random(1,#palette)] or color
     local bias=range(rng,-0.06,0.06)
     for k=2,#region-1 do
       local a,b,c=region[1],region[k],region[k+1]
       facets[#facets+1]=Lighting.newFacet({a.x,a.y,b.x,b.y,c.x,c.y},faceColor,nx,ny,nz,bias)
+      if topY then facets[#facets].heights={heightAt(a),heightAt(b),heightAt(c)} end
     end
     local border={}
     for _,p in ipairs(region) do
@@ -767,6 +793,173 @@ local function makeMineral(rng,o,item)
   item.selectRadius=math.max(o.width,o.height)*0.58
 end
 
+-- Top view: the same kinds of asset seen from straight above. Every facet records its height above
+-- the ground, point by point, so wind sways higher parts further and cast shadows fall away from the
+-- light by height (see shaders/material.glsl).
+local function setHeights(facets,from,height)
+  for index=from,#facets do
+    local item=facets[index]
+    if not item.heights then
+      local heights={}
+      for k=1,#item.points/2 do heights[k]=height end
+      item.heights=heights
+    end
+  end
+end
+
+-- Moves the static facets so their footprint is centred on the asset's position, which from above
+-- is the middle of the asset rather than a root on one side.
+local function recenter(item)
+  local left,top,right,bottom=Meshes.bounds({{item.static}})
+  local cx,cy=(left+right)/2,(top+bottom)/2
+  for _,triangle in ipairs(item.static) do
+    local p=triangle.points
+    for k=1,#p-1,2 do p[k],p[k+1]=p[k]-cx,p[k+1]-cy end
+  end
+  return math.max(right-left,bottom-top)
+end
+
+local function makeTopBush(rng,o,item)
+  local used=math.max(1,math.min(o.lobes,7))
+  local lobes={}
+  for index=1,used do
+    local angle=(index-1)/used*tau+range(rng,-0.3,0.3)
+    local distance=used==1 and 0 or o.width*0.2*range(rng,0.7,1.1)
+    lobes[index]={x=math.cos(angle)*distance,y=math.sin(angle)*distance,size=o.width*range(rng,0.42,0.56),
+      base=o.height*range(rng,0.05,0.3),thickness=o.height*range(rng,0.5,0.8)}
+  end
+  if used>=3 then
+    lobes[#lobes+1]={x=range(rng,-3,3),y=range(rng,-3,3),size=o.width*0.5,base=o.height*0.35,thickness=o.height*0.7}
+  end
+  -- Lowest first, so the higher lobes cover them.
+  table.sort(lobes,function(a,b) return a.base+a.thickness<b.base+b.thickness end)
+  for _,lobe in ipairs(lobes) do
+    local facets=makeLobe(rng,lobe.size,lobe.size,o.sectors,shade(o.color,range(rng,-0.06,0.06)),
+      {base=lobe.base,thickness=lobe.thickness})
+    appendTranslatedFacets(item.static,facets,lobe.x,lobe.y)
+  end
+  item.shadowWidth=o.width*0.5
+  item.selectY,item.selectRadius=0,o.width*0.6
+end
+
+local function makeTopRock(rng,o,item)
+  local pieces=math.max(1,math.min(o.pieces,7))
+  for index=1,pieces do
+    local angle=index*2.4
+    local distance=index==1 and 0 or o.width*range(rng,0.22,0.36)
+    local size=o.width*(index==1 and 0.8 or range(rng,0.3,0.5))
+    local height=o.height*(index==1 and 1 or range(rng,0.4,0.7))
+    local group=makeRockPiece(rng,size,height,math.cos(angle)*distance,shade(o.color,range(rng,-0.10,0.12)),
+      o.sectors,o.mergeChance,o.palette,math.sin(angle)*distance)
+    group.edgeColor=o.edgeColor
+    group.edgeWidth=o.edgeWidth
+    item.rigidGroups[#item.rigidGroups+1]=group
+  end
+  item.shadowWidth=o.width*0.5
+  item.selectY,item.selectRadius=0,o.width*0.6
+end
+
+-- A tulip from above: broad petals folded around a dark heart.
+local function cupBloom(rng,o,size)
+  local facets={}
+  local count=scaled(5,3)
+  for petal=1,count do
+    addPetal(facets,rng,o.color,(petal-1)/count*tau+range(rng,-0.1,0.1),size*0.75,size*0.42,0,0)
+  end
+  for _,triangle in ipairs(makeLobe(rng,size*0.4,size*0.4,6,o.centerColor)) do facets[#facets+1]=triangle end
+  return facets
+end
+
+-- A spike from above: small florets gathered in a knot.
+local function clusterBloom(rng,o,size)
+  local facets={}
+  local count=scaled(7,4)
+  for index=1,count do
+    local angle,distance=index*2.4,size*0.35*math.sqrt(index/count)
+    local x,y=math.cos(angle)*distance,math.sin(angle)*distance
+    local r=size*range(rng,0.14,0.22)
+    facet(facets,shade(o.color,range(rng,0.02,0.16)),x,y-r,x-r,y,x,y+r)
+    facet(facets,shade(o.color,range(rng,-0.16,-0.02)),x,y-r,x,y+r,x+r,y)
+  end
+  return facets
+end
+
+local topBlooms={
+  daisy=function(rng,o,size) return daisyBloom(rng,o,size,false) end,
+  star=function(rng,o,size) return daisyBloom(rng,o,size,true) end,
+  lotus=function(rng,o,size) return daisyBloom(rng,o,size*1.1,false) end,
+  puff=puffBloom, tulip=cupBloom, spike=clusterBloom,
+}
+
+local function makeTopFlower(rng,o,item)
+  local count=math.max(1,math.min(o.flowers,7))
+  local function spot(index)
+    local angle,distance=index*2.399,count==1 and 0 or o.spread*0.42*math.sqrt(index/count)
+    return math.cos(angle)*distance,math.sin(angle)*distance
+  end
+  -- A rosette of leaves on the ground under each stem first, then every bloom at its stem's height.
+  for index=1,count do
+    local x,y=spot(index)
+    local from=#item.static+1
+    local leaves=math.max(2,math.min(o.leaves*2,8))
+    for leaf=1,leaves do
+      local length=o.bloomSize*o.leafSize*range(rng,0.7,1.0)
+      addPetal(item.static,rng,o.stemColor,(leaf-1)/leaves*tau+range(rng,-0.2,0.2),length,length*0.28,x,y)
+    end
+    setHeights(item.static,from,1)
+  end
+  local styles={"daisy","star","lotus","tulip","spike","puff"}
+  for index=1,count do
+    local x,y=spot(index)
+    local size=o.bloomSize*range(rng,0.82,1.12)
+    local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
+    local from=#item.static+1
+    appendTranslatedFacets(item.static,topBlooms[style](rng,o,size),x,y)
+    setHeights(item.static,from,o.height*range(rng,0.68,1.0))
+  end
+  local size=recenter(item)
+  item.shadowWidth=size*0.4
+  item.selectY,item.selectRadius=0,size*0.5
+end
+
+local function makeTopMineral(rng,o,item)
+  if o.baseVisible and o.baseHeight>0 then
+    local base=makeRockPiece(rng,o.width*0.7,o.height*o.baseHeight,0,o.baseColor,6,0.18,nil,0)
+    for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
+  end
+  -- Shards radiating from the middle, shortest first, each split along its ridge into two halves
+  -- tilted to their own sides; the tips are the highest points.
+  local count=math.max(1,math.min(o.crystals,7))
+  local shards={}
+  for index=1,count do
+    shards[index]={angle=(index-1)/count*tau+range(rng,-0.25,0.25),
+      length=o.height*range(rng,0.35,0.6)*(index==1 and 1.2 or 1),
+      width=o.width/math.max(3,count)*range(rng,0.7,1.0),start=o.width*range(rng,0,0.12)}
+  end
+  table.sort(shards,function(a,b) return a.length<b.length end)
+  for _,s in ipairs(shards) do
+    local c,sn=math.cos(s.angle),math.sin(s.angle)
+    local px,py=-sn,c
+    local bx,by=c*s.start,sn*s.start
+    local tx,ty=c*(s.start+s.length),sn*(s.start+s.length)
+    local mx,my=c*(s.start+s.length*0.55),sn*(s.start+s.length*0.55)
+    local color=shade(o.color,range(rng,-0.1,0.14))
+    local left=Lighting.newFacet({bx,by,mx+px*s.width,my+py*s.width,tx,ty},color,
+      Lighting.unit(px*0.8+c*0.2,py*0.8+sn*0.2,1))
+    left.heights={s.length*0.2,s.length*0.55,s.length}
+    local right=Lighting.newFacet({bx,by,tx,ty,mx-px*s.width,my-py*s.width},color,
+      Lighting.unit(-px*0.8+c*0.2,-py*0.8+sn*0.2,1))
+    right.heights={s.length*0.2,s.length,s.length*0.55}
+    item.static[#item.static+1]=left
+    item.static[#item.static+1]=right
+  end
+  local size=recenter(item)
+  item.shadowWidth=size*0.35
+  item.selectY,item.selectRadius=0,size*0.5
+end
+
+local topBuilders={bush=makeTopBush,flower=makeTopFlower,rock=makeTopRock,mineral=makeTopMineral}
+
 local builders={bush=makeBush,flower=makeFlower,rock=makeRock,mineral=makeMineral}
 
 function Nature.new(kind,options)
@@ -778,12 +971,24 @@ function Nature.new(kind,options)
     static={},animated={},flexible={},
     rigidGroups={},
   },Nature)
-  builders[kind](love.math.newRandomGenerator(o.seed),o,self)
+  self.view=o.view
+  local build=o.view=="top" and topBuilders[kind] or builders[kind]
+  build(love.math.newRandomGenerator(o.seed),o,self)
   -- Shaped once everything is built, so facets from different builders that meet form one part.
   Lighting.shape(self.static)
   for _,group in ipairs(self.animated) do Lighting.shape(group.facets) end
   for _,group in ipairs(self.flexible) do Lighting.shape(group.facets) end
   for _,group in ipairs(self.rigidGroups) do Lighting.shape(group.facets) end
+  -- The tallest point, which wind in top view sways by its full lean.
+  local maxHeight=1
+  for _,list in ipairs({{facets=self.static},self.rigidGroups}) do
+    for _,group in ipairs(list.facets and {list} or list) do
+      for _,item in ipairs(group.facets) do
+        for _,h in ipairs(item.heights or {}) do maxHeight=math.max(maxHeight,h) end
+      end
+    end
+  end
+  self.maxHeight=maxHeight
   return self
 end
 
@@ -829,10 +1034,16 @@ local function windSway(wave,rendering)
   return wave*(1-math.abs(direction))+direction*(1+0.45*wave)
 end
 
-local function drawShadow(width)
+-- A flat ellipse from the side; from above, a round pool under the asset.
+local function drawShadow(width,top)
   for layer=4,1,-1 do
-    love.graphics.setColor(0.13,0.15,0.16,0.018+(5-layer)*0.025)
-    love.graphics.ellipse("fill",0,3,width+layer*3,3+layer)
+    if top then
+      love.graphics.setColor(0.13,0.15,0.16,0.012+(5-layer)*0.012)
+      love.graphics.ellipse("fill",2,3,width*0.7+layer*2.5,width*0.7+layer*2.5)
+    else
+      love.graphics.setColor(0.13,0.15,0.16,0.018+(5-layer)*0.025)
+      love.graphics.ellipse("fill",0,3,width+layer*3,3+layer)
+    end
   end
 end
 
@@ -845,17 +1056,32 @@ function Nature:draw(x,groundY,fitScale,rendering)
   love.graphics.translate(x,groundY)
   local totalScale=self.scale*(fitScale or 1)
   love.graphics.scale(totalScale)
-  if self.shadow then drawShadow(self.shadowWidth) end
+  if self.shadow and not (rendering and (rendering.shadowPass or rendering.softShadow==false)) then
+    drawShadow(self.shadowWidth,self.view=="top")
+  end
   if material then
     love.graphics.setShader(material)
-    send(material,"windMode",0)
+    send(material,"groundOffset",0)
+    if self.view=="top" then
+      -- Seen from above, plants sway along the wind by their height; stone stays still.
+      local leanX,leanY=0,0
+      if self.kind=="bush" or self.kind=="flower" then leanX,leanY=Materials.topLean(rendering,self.seed) end
+      send(material,"windMode",(leanX~=0 or leanY~=0) and 3 or 0)
+      send(material,"topLean",{leanX,leanY})
+      send(material,"heightSpan",self.maxHeight)
+      send(material,"grid",rendering and rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
+      send(material,"topView",1)
+    else
+      send(material,"windMode",0)
+      send(material,"topView",0)
+    end
   end
   love.graphics.setColor(1,1,1,1)
   if self.staticMesh then love.graphics.draw(self.staticMesh.mesh) end
   for _,group in ipairs(self.rigidGroups) do
     love.graphics.setColor(1,1,1,1)
     if group.mesh then love.graphics.draw(group.mesh.mesh) end
-    if group.edgeWidth>0 then
+    if group.edgeWidth>0 and not (rendering and rendering.shadowPass) then
       -- Facet lines are plain lines, drawn without the material.
       love.graphics.setShader()
       love.graphics.setLineWidth(group.edgeWidth/totalScale)
@@ -898,7 +1124,11 @@ function Nature:draw(x,groundY,fitScale,rendering)
   for index,group in ipairs(self.animated) do
     love.graphics.push()
     love.graphics.translate(group.x,group.y)
-    if material then send(material,"windMode",0) end
+    -- Lobes are drawn from their centres, so the shadow pass is told where the ground is.
+    if material then
+      send(material,"windMode",0)
+      send(material,"groundOffset",group.y)
+    end
     if rendering and rendering.pixelWind then
       local wave=math.sin((rendering.elapsed or 0)*1.65+self.seed*0.17+index)
       local grid=rendering.pixelGrid or 3
@@ -915,6 +1145,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
     if group.mesh then love.graphics.draw(group.mesh.mesh) end
     love.graphics.pop()
   end
+  if material then send(material,"groundOffset",0) end
   love.graphics.setShader()
   love.graphics.pop()
 end

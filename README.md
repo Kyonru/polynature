@@ -13,6 +13,7 @@ with soft shadows and plant wind animation—without image assets or dependencie
   by seed within their kind, and branched crowns grown from a branch structure
 - Lighting on the GPU from any direction, free to animate, with rich, classic and toon colour
   styles, facet outlines, and custom GLSL colour styles and surfaces
+- Side and top views of every asset, with cast shadows and wind in both
 - Post effects for a canvas of assets (silhouette outlines, oil paint, custom) and themes with
   live colour grading
 - Ten tree-canopy silhouettes and three multi-crown arrangements, filled with large
@@ -82,10 +83,13 @@ minerals:
 
 Controls:
 
+Every setting below is also a button in the toolbar under the title: click it to step forward,
+right-click to step back.
+
 - `Left` / `Right`, `A` / `D`, or `Tab`: change showcase page
-- `1`–`6` or the page tabs: jump directly to a page
+- `1`–`8` or the page tabs: jump directly to a page
 - `Space` or `R`: generate another deterministic set
-- Click an item: inspect its name, kind, and seed
+- Click an item: select it and show its seed and triangle count; click it again to deselect
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
 - `W`: toggle animated canopy wind
 - `[` / `]`: adjust wind strength
@@ -95,6 +99,8 @@ Controls:
 - `O`: switch the surface between plain and facet outlines
 - `B`: cycle post effects: none, outline, paint, paint and outline
 - `G`: cycle themes: none, spring, autumn, night, desert
+- `H`: cycle shadows: none (the default), soft ground shadows, cast shadows
+- `F`: switch between side view and top view
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit
@@ -131,6 +137,6 @@ modules are internal organization and may evolve independently.
 Assets are built once, when created, and drawn from meshes lit on the GPU, so drawing is cheap:
 about 0.6 ms of CPU a frame for 80 assets and 17,000 triangles, at any `detail`, and the same
 with the light moving every frame. Building scales with triangles: an oak takes about 2 ms at
-detail 0.25, 14 ms at 1 and 45 ms at 2. Meshes take 64 bytes a vertex, about 3.3 MB for that
+detail 0.25, 14 ms at 1 and 45 ms at 2. Meshes take 68 bytes a vertex, about 3.3 MB for that
 scene. Post effects cost per pixel of the canvas they run over; the oil-paint filter is the heavy
 one, and is best run over a low-resolution layer.
