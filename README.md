@@ -86,6 +86,7 @@ Controls:
 - `W`: toggle animated canopy wind
 - `[` / `]`: adjust wind strength
 - `V`: cycle the subject of the Seeds page, which shows one species or preset across 30 seeds
+- `C`: switch between rich (warm light, cool shade) and classic colour
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit

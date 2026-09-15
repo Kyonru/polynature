@@ -2,6 +2,7 @@ local Options = require("polytrees.options")
 local Renderer = require("polytrees.renderer")
 local Tree = require("polytrees.tree")
 local Nature = require("polytrees.nature")
+local Lighting = require("polytrees.lighting")
 
 local PolyTrees = {
   VERSION = "0.2.0",
@@ -34,6 +35,16 @@ end
 
 function PolyTrees.newMineral(options)
   return Nature.new("mineral", options)
+end
+
+-- "rich" (the default) warms lit faces and cools shade; "classic" blends towards white and
+-- black. Shared by every asset; renderers recolour what they draw after a change.
+function PolyTrees.setColorStyle(style)
+  Lighting.setStyle(style)
+end
+
+function PolyTrees.getColorStyle()
+  return Lighting.style
 end
 
 function PolyTrees.newRenderer(options)

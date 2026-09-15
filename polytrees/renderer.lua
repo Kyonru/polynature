@@ -68,9 +68,10 @@ function Renderer:draw(object, x, groundY, options)
   -- Relit only when this renderer's light differs from the one the object was last lit by, so a
   -- still light costs nothing and a moving one recolours each object once per change.
   if object.relight and (object.lightX ~= self.lightX or object.lightY ~= self.lightY
-      or object.lightZ ~= self.lightZ) then
+      or object.lightZ ~= self.lightZ or object.lightVersion ~= Lighting.version) then
     object:relight(self.lightX, self.lightY, self.lightZ)
     object.lightX, object.lightY, object.lightZ = self.lightX, self.lightY, self.lightZ
+    object.lightVersion = Lighting.version
   end
   object:draw(x, groundY, options.selected, options.scale, {
     windShader = self.windEnabled and not self.pixelMode and self.windShader or nil,

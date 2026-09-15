@@ -120,48 +120,44 @@ local function facet(list,color,...)
   list[#list+1]=Lighting.toneFacet({...},color)
 end
 
-local function makeBlob(rng,width,height,sectors,color)
-  local boundary={}
-  local rotation=range(rng,-0.15,0.15)
-  for index=1,sectors do
-    local angle=(index-1)/sectors*tau+rotation
-    local radius=range(rng,0.80,1.14)
-    boundary[index]={
-      x=math.cos(angle)*width*0.5*radius,
-      y=math.sin(angle)*height*0.5*radius,
-    }
-  end
-  local center={x=range(rng,-width*0.10,width*0.10),y=range(rng,-height*0.10,height*0.08)}
-  local facets={}
-  for index=1,sectors do
-    local nextPoint=boundary[index%sectors+1]
-    local point=boundary[index]
-    local light=(-point.x/width-point.y/height)*0.16+range(rng,-0.15,0.10)
-    facet(facets,shade(color,light),center.x,center.y,point.x,point.y,nextPoint.x,nextPoint.y)
-  end
-  return facets
-end
+-- Bush lobes are built by makeLobe, defined below with the triangulation helpers it needs.
+local makeLobe
+-- The light's share of a lobe facet's shade, before its colour noise.
+local lobeLimit={-0.48,0.34}
 
 local function makeBush(rng,o,item)
-  local positions={
-    {-o.width*0.27,-o.height*0.31,0.58,0.76,-0.12},
-    { o.width*0.27,-o.height*0.29,0.60,0.72, 0.08},
-    {0,-o.height*0.51,0.72,0.92,0.04},
-    {-o.width*0.05,-o.height*0.18,0.76,0.66,-0.07},
-    {o.width*0.10,-o.height*0.58,0.48,0.58,0.11},
-  }
-  local used=math.max(1,math.min(o.lobes,#positions))
+  -- Lobes spread along a low arc, biggest and highest in the middle. Every other lobe sits a
+  -- little higher and darker behind the rest and is drawn first, so the bush has depth.
+  local used=math.max(1,math.min(o.lobes,7))
+  local lobes={}
   for index=1,used do
-    local p=positions[index]
-    local x=p[1]+range(rng,-4,4)
-    local y=p[2]+range(rng,-3,3)
+    local t=used==1 and 0.5 or (index-1)/(used-1)
+    -- 1 in the middle of the arc and still a good share at its ends, so no lobe ends up tiny.
+    local middle=0.35+0.65*math.sin(t*math.pi)
+    local back=used>2 and index%2==0
+    local height=o.height*(0.62+0.38*middle)*range(rng,0.9,1.1)
+    lobes[index]={
+      -- Close enough that neighbouring lobes overlap, and low, so the foliage meets the ground.
+      -- The arc is narrower for fewer lobes, so a pair still overlaps.
+      x=(t-0.5)*o.width*math.min(0.5,0.18*used)+range(rng,-o.width*0.04,o.width*0.04),
+      y=-height*0.36-o.height*(0.08*middle+(back and 0.12 or 0))+range(rng,-1.5,1.5),
+      width=o.width*(0.5+0.28*middle)*range(rng,0.9,1.1),
+      height=height,
+      back=back,
+    }
+  end
+  table.sort(lobes,function(a,b)
+    if a.back~=b.back then return a.back end
+    return a.x<b.x
+  end)
+  for index,lobe in ipairs(lobes) do
     local stemWidth=o.stemWidth*range(rng,0.82,1.18)
     facet(item.static,shade(o.stemColor,index%2==0 and 0.12 or -0.10),
-      -stemWidth,0,stemWidth,0,x+stemWidth,y+o.height*0.18,
-      x-stemWidth,y+o.height*0.18)
-    item.animated[#item.animated+1]={x=x,y=y,
-      facets=makeBlob(rng,o.width*p[3],o.height*p[4],o.sectors,
-        shade(o.color,p[5]))}
+      -stemWidth,0,stemWidth,0,lobe.x+stemWidth,lobe.y+o.height*0.18,
+      lobe.x-stemWidth,lobe.y+o.height*0.18)
+    item.animated[#item.animated+1]={x=lobe.x,y=lobe.y,
+      facets=makeLobe(rng,lobe.width,lobe.height,o.sectors,
+        shade(o.color,lobe.back and -0.10 or range(rng,-0.03,0.07)))}
   end
   item.shadowWidth=o.width*0.48
   item.selectY=-o.height*0.42
@@ -196,7 +192,7 @@ local function daisyBloom(rng,o,size,star)
       addPetal(facets,rng,shade(o.color,0.13),angle,size*0.57,size*0.15,0,0)
     end
   end
-  local center=makeBlob(rng,size*(star and 0.48 or 0.58),size*(star and 0.44 or 0.52),6,o.centerColor)
+  local center=makeLobe(rng,size*(star and 0.48 or 0.58),size*(star and 0.44 or 0.52),6,o.centerColor)
   for _,triangle in ipairs(center) do facets[#facets+1]=triangle end
   return facets
 end
@@ -402,9 +398,132 @@ local function delaunay(points)
   return result
 end
 
+-- A bush lobe: a lumpy outline, flattened underneath, filled with irregular facets and lit as a
+-- dome, like a small tree crown rather than a fan of wedges from one centre.
+makeLobe=function(rng,width,height,sectors,color)
+  local boundary={}
+  local count=math.max(9,sectors+3)
+  local phase=range(rng,0,tau)
+  for index=1,count do
+    local angle=(index-1)/count*tau+range(rng,-0.1,0.1)
+    local radius=(0.9+0.1*math.sin(angle*3+phase))*range(rng,0.88,1.08)
+    local y=math.sin(angle)*height*0.5*radius
+    if y>0 then y=y*0.6 end
+    boundary[index]={x=math.cos(angle)*width*0.5*radius,y=y}
+  end
+  local points={}
+  for index,p in ipairs(boundary) do points[index]={x=p.x,y=p.y} end
+  local wanted=math.max(3,math.floor(sectors*0.7))
+  local spacing=math.min(width,height)*0.3
+  for _=1,160 do
+    if #points>=count+wanted then break end
+    local candidate={x=range(rng,-width*0.42,width*0.42),y=range(rng,-height*0.42,height*0.28)}
+    if pointInPolygon(candidate,boundary) then
+      local clear=true
+      for index,p in ipairs(points) do
+        local limit=index<=count and spacing*0.55 or spacing
+        if (p.x-candidate.x)^2+(p.y-candidate.y)^2<limit*limit then
+          clear=false
+          break
+        end
+      end
+      if clear then points[#points+1]=candidate end
+    end
+  end
+  -- Heights for a dome peaking up and to the left of centre; the rim stays low.
+  local heights={}
+  local peakX,peakY=-width*0.08,-height*0.18
+  local depth=math.min(width,height)
+  for index,p in ipairs(points) do
+    if index<=count then
+      heights[index]=range(rng,0,0.2)
+    else
+      local dx,dy=(p.x-peakX)/width,(p.y-peakY)/height
+      heights[index]=math.max(0.25,1-math.sqrt(dx*dx+dy*dy)*1.2)+range(rng,-0.1,0.1)
+    end
+  end
+  local facets={}
+  for _,triangle in ipairs(delaunay(points)) do
+    local a,b,c=points[triangle[1]],points[triangle[2]],points[triangle[3]]
+    if pointInPolygon({x=(a.x+b.x+c.x)/3,y=(a.y+b.y+c.y)/3},boundary) then
+      local az,bz,cz=heights[triangle[1]]*depth,heights[triangle[2]]*depth,heights[triangle[3]]*depth
+      local ux,uy,uz=b.x-a.x,b.y-a.y,bz-az
+      local vx,vy,vz=c.x-a.x,c.y-a.y,cz-az
+      local nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
+      if nz<0 then nx,ny,nz=-nx,-ny,-nz end
+      local length=math.sqrt(nx*nx+ny*ny+nz*nz)
+      if length<1e-9 then nx,ny,nz,length=0,0,1,1 end
+      facets[#facets+1]=Lighting.newFacet({a.x,a.y,b.x,b.y,c.x,c.y},color,
+        nx/length,ny/length,nz/length,range(rng,-0.05,0.05),lobeLimit)
+    end
+  end
+  return facets
+end
+
+local function polygonArea(polygon)
+  local sum=0
+  for index=1,#polygon do
+    local a,b=polygon[index],polygon[index%#polygon+1]
+    sum=sum+a.x*b.y-b.x*a.y
+  end
+  return math.abs(sum)*0.5
+end
+
+local function polygonCenter(polygon)
+  local x,y=0,0
+  for _,p in ipairs(polygon) do x,y=x+p.x,y+p.y end
+  return x/#polygon,y/#polygon
+end
+
+local function convexHull(points)
+  local sorted={}
+  for index,p in ipairs(points) do sorted[index]={x=p.x,y=p.y} end
+  table.sort(sorted,function(a,b)
+    if a.x~=b.x then return a.x<b.x end
+    return a.y<b.y
+  end)
+  local function cross(o,a,b) return (a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x) end
+  local lower,upper={},{}
+  for _,p in ipairs(sorted) do
+    while #lower>=2 and cross(lower[#lower-1],lower[#lower],p)<=0 do lower[#lower]=nil end
+    lower[#lower+1]=p
+  end
+  for index=#sorted,1,-1 do
+    local p=sorted[index]
+    while #upper>=2 and cross(upper[#upper-1],upper[#upper],p)<=0 do upper[#upper]=nil end
+    upper[#upper+1]=p
+  end
+  lower[#lower]=nil
+  upper[#upper]=nil
+  for _,p in ipairs(upper) do lower[#lower+1]=p end
+  return lower
+end
+
+-- The two sides of a convex polygon cut by the line through (px, py) along (dx, dy). Points on
+-- the line go to both, so neighbouring faces share their corners exactly.
+local function splitPolygon(polygon,px,py,dx,dy)
+  local first,second={},{}
+  local count=#polygon
+  for index=1,count do
+    local a,b=polygon[index],polygon[index%count+1]
+    local sideA=(a.x-px)*dy-(a.y-py)*dx
+    local sideB=(b.x-px)*dy-(b.y-py)*dx
+    if sideA<=0 then first[#first+1]={x=a.x,y=a.y} end
+    if sideA>=0 then second[#second+1]={x=a.x,y=a.y} end
+    if (sideA<0 and sideB>0) or (sideA>0 and sideB<0) then
+      local amount=sideA/(sideA-sideB)
+      local x,y=a.x+(b.x-a.x)*amount,a.y+(b.y-a.y)*amount
+      first[#first+1]={x=x,y=y}
+      second[#second+1]={x=x,y=y}
+    end
+  end
+  return first,second
+end
+
+-- A rock piece carved rather than scattered: a convex outline is cut by a few straight lines into
+-- flat faces, each lit as one plane leaning outwards from the middle of the rock, so it reads as
+-- chiselled stone with sharp edges between the faces. More `mergeChance` means fewer, larger faces.
 local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palette)
-  -- Preserve the broad silhouette while distributing irregular points through
-  -- the interior, so the facets do not radiate from a single center.
   local boundary={{x=x-width*0.50,y=0}}
   local topCount=math.max(4,math.min(7,sectors-1))
   for index=1,topCount do
@@ -417,88 +536,59 @@ local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palett
   end
   boundary[#boundary+1]={x=x+width*0.50,y=0}
 
-  local points={}
-  for _,p in ipairs(boundary) do points[#points+1]={x=p.x,y=p.y} end
-  local interiorCount=math.max(4,math.min(9,sectors-1))
-  local attempts=0
-  while #points<#boundary+interiorCount and attempts<interiorCount*20 do
-    attempts=attempts+1
-    local candidate={
-      x=x+range(rng,-width*0.41,width*0.41),
-      y=range(rng,-height*0.82,-height*0.08),
-    }
-    if pointInPolygon(candidate,boundary) then points[#points+1]=candidate end
-  end
-
-  local triangles=delaunay(points)
-  local valid={}
-  for _,triangle in ipairs(triangles) do
-    local a,b,c=points[triangle[1]],points[triangle[2]],points[triangle[3]]
-    local center={x=(a.x+b.x+c.x)/3,y=(a.y+b.y+c.y)/3}
-    if pointInPolygon(center,boundary) then valid[#valid+1]=triangle end
-  end
-
-  -- Some neighboring triangles deliberately share one tone. They remain
-  -- triangles geometrically but read as occasional larger polygonal planes.
-  local parents={}
-  for index=1,#valid do parents[index]=index end
-  local function root(index)
-    while parents[index]~=index do
-      parents[index]=parents[parents[index]]
-      index=parents[index]
+  local hull=convexHull(boundary)
+  local regions={hull}
+  -- Small stones get fewer cuts than big ones, so piles of pebbles stay calm.
+  local cuts=(sectors-1-math.floor((mergeChance or 0.22)*4))*math.min(1,math.sqrt(width*height)/48)
+  cuts=math.max(2,math.min(8,math.floor(cuts+0.5)))
+  local minimum=width*height*0.02
+  for _=1,cuts do
+    local largest,largestArea=1,-1
+    for index,region in ipairs(regions) do
+      local area=polygonArea(region)
+      if area>largestArea then largest,largestArea=index,area end
     end
-    return index
-  end
-  local owners={}
-  for triangleIndex,triangle in ipairs(valid) do
-    for edge=1,3 do
-      local a,b=triangle[edge],triangle[edge%3+1]
-      local key=math.min(a,b)..":"..math.max(a,b)
-      if owners[key] then
-        local other=owners[key]
-        if rng:random()<(mergeChance or 0.22) then
-          parents[root(triangleIndex)]=root(other)
-        end
-      else owners[key]=triangleIndex end
+    local region=regions[largest]
+    local cx,cy=polygonCenter(region)
+    local angle=range(rng,0,math.pi)
+    local first,second=splitPolygon(region,cx+range(rng,-width*0.1,width*0.1),
+      cy+range(rng,-height*0.1,height*0.1),math.cos(angle),math.sin(angle))
+    if #first>=3 and #second>=3 and polygonArea(first)>minimum and polygonArea(second)>minimum then
+      regions[largest]=first
+      regions[#regions+1]=second
     end
   end
-  local tones={}
-  local faceColors={}
-  local facets={}
-  for triangleIndex,triangle in ipairs(valid) do
-    local group=root(triangleIndex)
-    if not tones[group] then
-      tones[group]=range(rng,-0.30,0.27)
-      faceColors[group]=palette and palette[rng:random(1,#palette)] or color
-    end
-    local a,b,c=points[triangle[1]],points[triangle[2]],points[triangle[3]]
-    facet(facets,shade(faceColors[group],tones[group]),
-      a.x,a.y,b.x,b.y,c.x,c.y)
-  end
 
-  local edges={}
+  local facets,edges={},{}
   local outline={}
-  for _,point in ipairs(boundary) do
-    outline[#outline+1]=point.x
-    outline[#outline+1]=point.y
+  for _,p in ipairs(hull) do
+    outline[#outline+1]=p.x
+    outline[#outline+1]=p.y
   end
-  outline[#outline+1]=boundary[1].x
-  outline[#outline+1]=boundary[1].y
-  edges[#edges+1]=outline
-  local edgeKeys={}
-  for _,triangle in ipairs(valid) do
-    for edge=1,3 do
-      local a,b=triangle[edge],triangle[edge%3+1]
-      edgeKeys[math.min(a,b)..":"..math.max(a,b)]={a,b}
+  outline[#outline+1]=hull[1].x
+  outline[#outline+1]=hull[1].y
+  edges[1]=outline
+  local middleX,middleY=x,-height*0.45
+  for _,region in ipairs(regions) do
+    local cx,cy=polygonCenter(region)
+    -- Faces lean outwards from the middle and a little upwards, each by its own amount.
+    local nx,ny,nz=Lighting.unit(
+      (cx-middleX)/(width*0.5)*0.9+range(rng,-0.3,0.3),
+      (cy-middleY)/(height*0.5)*0.9-0.3+range(rng,-0.3,0.3),1)
+    local faceColor=palette and palette[rng:random(1,#palette)] or color
+    local bias=range(rng,-0.06,0.06)
+    for k=2,#region-1 do
+      local a,b,c=region[1],region[k],region[k+1]
+      facets[#facets+1]=Lighting.newFacet({a.x,a.y,b.x,b.y,c.x,c.y},faceColor,nx,ny,nz,bias)
     end
-  end
-  local keys={}
-  for key in pairs(edgeKeys) do keys[#keys+1]=key end
-  table.sort(keys)
-  for _,key in ipairs(keys) do
-    local edge=edgeKeys[key]
-    local a,b=points[edge[1]],points[edge[2]]
-    edges[#edges+1]={a.x,a.y,b.x,b.y}
+    local border={}
+    for _,p in ipairs(region) do
+      border[#border+1]=p.x
+      border[#border+1]=p.y
+    end
+    border[#border+1]=region[1].x
+    border[#border+1]=region[1].y
+    edges[#edges+1]=border
   end
   return {facets=facets,edges=edges}
 end

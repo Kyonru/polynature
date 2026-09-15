@@ -278,6 +278,8 @@ function love.load()
     pixelGrid = pixelScale,
   })
   applyLight()
+  -- TREES_COLOR=classic starts with the old white-and-black shading, for comparisons.
+  if os.getenv("TREES_COLOR") then PolyTrees.setColorStyle(os.getenv("TREES_COLOR")) end
   if renderer.shaderError then
     print("Wind shader unavailable: " .. renderer.shaderError)
   end
@@ -365,6 +367,8 @@ function love.keypressed(key)
     renderer:setWindStrength(renderer.windStrength - 0.8)
   elseif key == "]" then
     renderer:setWindStrength(renderer.windStrength + 0.8)
+  elseif key == "c" then
+    PolyTrees.setColorStyle(PolyTrees.getColorStyle() == "rich" and "classic" or "rich")
   elseif key == "v" then
     seedSubject = seedSubject % #seedSubjects + 1
     refreshSeeds()
@@ -395,9 +399,10 @@ local function drawHeader(width)
   local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
   local wind = renderer.windEnabled
     and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
-  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  S screenshot", 36, 59)
+  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  C color  ·  S screenshot", 36, 59)
   love.graphics.setColor(0.12, 0.38, 0.30, 1)
-  local light = string.format("LIGHT %d°  ·  HEIGHT %.1f", lightAngle, lightHeight)
+  local light = string.format("LIGHT %d°  ·  HEIGHT %.1f  ·  %s COLOR", lightAngle, lightHeight,
+    PolyTrees.getColorStyle():upper())
   love.graphics.printf(rendererLabel .. "  ·  " .. wind .. "  ·  " .. light, 0, 31, width - 35, "right")
   pageRects={}
   local x=34

@@ -63,6 +63,13 @@ sides turn with it. An asset is recoloured when it is drawn with a light differe
 it was last lit by, so a still light costs nothing and a moving one recolours each asset once per
 change. Assets drawn with `object:draw` directly keep the default lighting.
 
+`PolyTrees.setColorStyle(style)` chooses how light and shade change a colour. `"rich"`, the
+default, leans lit faces towards a warm light and darkens shaded faces towards a cool shadow
+rather than grey, keeping mid-tones saturated. `"classic"` blends towards white and black. The
+style is shared by every asset, and renderers recolour whatever they draw after a change;
+`PolyTrees.getColorStyle()` returns it. The warm and cool colours and their strengths are fields
+of `polytrees/lighting.lua` (`warm`, `cool`, `warmth`, `shadowDepth`, `coolness`, `saturation`).
+
 ## Tree options
 
 | Option | Default | Meaning |
@@ -152,11 +159,12 @@ usually applies to an entire scene or layer. The gallery's `main.lua` shows a
 | `stemColor` | brown RGBA | Interior stem color |
 | `stemWidth` | `2` | Nominal interior stem half-width |
 | `width`, `height` | `72`, `42` | Overall proportions |
-| `lobes` | `3` | Overlapping foliage masses, up to 5 |
-| `sectors` | `8` | Facets around each foliage mass |
+| `lobes` | `3` | Foliage masses along a low arc, up to 7; every other one sits behind, darker |
+| `sectors` | `8` | Facet density of each foliage mass |
 | `shadow` | `true` | Draw the soft ground shadow |
 
-Bush foliage responds to both vector and pixel wind modes.
+Each foliage mass is filled with irregular facets and lit as a dome, like a small crown. Bush
+foliage responds to both vector and pixel wind modes.
 
 ## Flower options
 
@@ -188,11 +196,14 @@ bend. Pixel mode applies the same weighting with grid-snapped offsets.
 | `palette` | `false` | Optional RGBA list sampled by face-color groups |
 | `width`, `height` | `78`, `42` | Overall proportions |
 | `pieces` | `1` | Layered stones, up to 7 |
-| `sectors` | `7` | Silhouette/facet complexity |
-| `mergeChance` | `0.22` | Chance neighboring triangles share one color plane |
+| `sectors` | `7` | Silhouette complexity and how many faces a stone is cut into |
+| `mergeChance` | `0.22` | Higher gives fewer, larger faces |
 | `edgeColor` | pale gray RGBA | Optional facet-line color |
 | `edgeWidth` | `0` | Facet-line width; zero disables outlines |
 | `shadow` | `true` | Draw the soft ground shadow |
+
+Each stone is a convex outline cut by straight lines into flat faces, each lit as one plane
+leaning outwards from the middle of the stone, so stones read as chiselled with sharp edges.
 
 ## Mineral options
 

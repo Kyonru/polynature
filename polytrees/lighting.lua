@@ -23,19 +23,68 @@ Lighting.gain = 1.35
 -- How far a hand-shaded facet at the edge of its part leans outwards.
 Lighting.dome = 0.9
 
--- The same blend as the assets' own shade: towards white for a positive amount, towards black
--- for a negative one. Writes into `out`.
-local function blend(out, base, amount)
-  if amount >= 0 then
-    out[1] = base[1] + (1 - base[1]) * amount
-    out[2] = base[2] + (1 - base[2]) * amount
-    out[3] = base[3] + (1 - base[3]) * amount
-  else
-    out[1], out[2], out[3] = base[1] * (1 + amount), base[2] * (1 + amount), base[3] * (1 + amount)
+-- Colour style: how light and shade change a colour.
+--   "rich"     lit faces lean towards a warm light, shaded faces darken towards a cool shadow
+--              rather than grey, and mid-tones keep their saturation, as painted low-poly art does.
+--   "classic"  blends towards white and black, which washes lit faces out and greys the shade.
+-- The style is shared by every asset; changing it bumps `version`, which renderers check, so
+-- everything drawn afterwards is recoloured.
+Lighting.style = "rich"
+Lighting.styles = {rich = true, classic = true}
+Lighting.version = 0
+Lighting.warm = {1.0, 0.9, 0.62}    -- the colour lit faces lean towards
+Lighting.cool = {0.26, 0.34, 0.66}  -- the colour shaded faces lean towards
+Lighting.warmth = 0.95              -- how far a fully lit face goes towards `warm`
+Lighting.shadowDepth = 0.85         -- how dark a fully shaded face gets
+Lighting.coolness = 0.6             -- how far shade shifts towards `cool`
+Lighting.saturation = 0.28          -- extra saturation for faces between light and shade
+
+function Lighting.setStyle(style)
+  assert(Lighting.styles[style], "polytrees: color style must be rich or classic")
+  if style ~= Lighting.style then
+    Lighting.style = style
+    Lighting.version = Lighting.version + 1
   end
+end
+
+local function clamp01(value)
+  return value < 0 and 0 or (value > 1 and 1 or value)
+end
+
+-- A base colour lit by a shade amount (-1 to 1). Writes into `out`.
+local function blend(out, base, amount)
+  local r, g, b = base[1], base[2], base[3]
+  if Lighting.style == "classic" then
+    if amount >= 0 then
+      r, g, b = r + (1 - r) * amount, g + (1 - g) * amount, b + (1 - b) * amount
+    else
+      r, g, b = r * (1 + amount), g * (1 + amount), b * (1 + amount)
+    end
+  else
+    if amount >= 0 then
+      local warm, t = Lighting.warm, amount * Lighting.warmth
+      r, g, b = r + (warm[1] - r) * t, g + (warm[2] - g) * t, b + (warm[3] - b) * t
+    else
+      local t = -amount
+      local dark = 1 - t * Lighting.shadowDepth
+      -- The cool colour as a tint that keeps brightness, applied in proportion to the shade.
+      local cool = Lighting.cool
+      local coolLuma = 0.299 * cool[1] + 0.587 * cool[2] + 0.114 * cool[3]
+      local shift = t * Lighting.coolness
+      r = r * dark * (1 + (cool[1] / coolLuma - 1) * shift)
+      g = g * dark * (1 + (cool[2] / coolLuma - 1) * shift)
+      b = b * dark * (1 + (cool[3] / coolLuma - 1) * shift)
+    end
+    -- Keep colour in the mid-tones, where blending towards light or shade dulls it most.
+    local luma = 0.299 * r + 0.587 * g + 0.114 * b
+    local boost = 1 + Lighting.saturation * (1 - math.min(1, math.abs(amount) * 2))
+    r, g, b = luma + (r - luma) * boost, luma + (g - luma) * boost, luma + (b - luma) * boost
+  end
+  out[1], out[2], out[3] = clamp01(r), clamp01(g), clamp01(b)
   out[4] = base[4] or 1
   return out
 end
+Lighting.blend = blend
 
 -- The shade amount for a facet under a unit light.
 function Lighting.amount(facet, lx, ly, lz)
