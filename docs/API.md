@@ -69,7 +69,7 @@ loads the bundled shader. One renderer can draw any number of trees.
 | `shadow` | `true` | Draw the soft ground shadow |
 
 Shapes: `round`, `umbrella`, `column`, `pear`, `wild`, `broad`, `droop`,
-`conifer`, and `windswept`.
+`conifer`, `windswept`, and `spiky`.
 
 Arrangements: `clustered` and `tiered`. Trunk styles: `classic` and `forked`.
 

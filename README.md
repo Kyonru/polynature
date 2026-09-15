@@ -9,7 +9,8 @@ with soft shadows and plant wind animation—without image assets or dependencie
 ## Features
 
 - Trees, bushes, flowers, rocks, and mineral clusters from one renderer
-- Nine tree-canopy silhouettes and two multi-crown arrangements
+- Ten tree-canopy silhouettes and two multi-crown arrangements, filled with large
+  Delaunay facets shaded as planes lit from the upper left
 - Classic and forked trunks with triangulated, gap-free joints
 - Reproducible geometry from numeric seeds
 - Wind animation for tree canopies, bush foliage, and flower heads

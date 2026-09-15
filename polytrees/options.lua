@@ -12,7 +12,7 @@ local defaults = {
   scale = 1,
   trunkHeight = 68,
   trunkWidth = 9,
-  trunkColor = {0.32, 0.18, 0.09, 1},
+  trunkColor = {0.27, 0.17, 0.11, 1},
   branches = 3,
   canopyLift = 5,
   trunkStyle = "classic",
@@ -26,7 +26,7 @@ local optional = {
 
 local shapes = {
   round=true, umbrella=true, column=true, pear=true, wild=true,
-  broad=true, droop=true, conifer=true, windswept=true,
+  broad=true, droop=true, conifer=true, windswept=true, spiky=true,
 }
 
 local arrangements = {clustered=true, tiered=true}

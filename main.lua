@@ -39,7 +39,7 @@ local colors = {
 
 local function treePresets()
   local result={}
-  local shapes={"round","umbrella","column","pear","wild","broad","droop","conifer","windswept"}
+  local shapes={"round","umbrella","column","pear","wild","broad","droop","conifer","windswept","spiky"}
   for index=1,24 do
     local shape=shapes[(index-1)%#shapes+1]
     local arrangement=nil

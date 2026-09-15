@@ -38,18 +38,95 @@ local function colorDistance(seed, x, y)
   return math.sin(seed * 1.731 + x * 0.047 + y * 0.031) * 0.5 + 0.5
 end
 
-local function addTriangle(triangles, a, b, c, base, seed)
-  local centerX = (a.x + b.x + c.x) / 3
-  local centerY = (a.y + b.y + c.y) / 3
-  -- The imagined light lives above-left. Spatial light plus deterministic noise
-  -- makes adjacent facets read as planes instead of a flat mosaic.
-  local directional = clamp((-centerX * 0.004 - centerY * 0.005), -0.22, 0.22)
-  local noise = colorDistance(seed, centerX, centerY) * 0.34 - 0.18
-  triangles[#triangles + 1] = {
-    points = {a.x, a.y, b.x, b.y, c.x, c.y},
-    color = shade(base, clamp(directional + noise, -0.38, 0.32)),
-  }
+-- Point-in-polygon for a list of {x, y} points.
+local function insidePolygon(x, y, polygon)
+  local inside, j = false, #polygon
+  for i = 1, #polygon do
+    local a, b = polygon[i], polygon[j]
+    if (a.y > y) ~= (b.y > y) and x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x then
+      inside = not inside
+    end
+    j = i
+  end
+  return inside
 end
+
+-- Delaunay triangulation (Bowyer-Watson) of a small point set, as index triples. The
+-- result is sorted so the same points always give the same triangle order.
+local function delaunay(points)
+  local count = #points
+  local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+  for _, p in ipairs(points) do
+    minX, maxX = math.min(minX, p.x), math.max(maxX, p.x)
+    minY, maxY = math.min(minY, p.y), math.max(maxY, p.y)
+  end
+  local size = math.max(maxX - minX, maxY - minY) * 20 + 1
+  local midX, midY = (minX + maxX) * 0.5, (minY + maxY) * 0.5
+  local all = {}
+  for index, p in ipairs(points) do all[index] = p end
+  all[count + 1] = point(midX - size, midY - size)
+  all[count + 2] = point(midX, midY + size)
+  all[count + 3] = point(midX + size, midY - size)
+
+  local function circumcircle(t)
+    local a, b, c = all[t[1]], all[t[2]], all[t[3]]
+    local d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
+    if math.abs(d) < 1e-9 then return 0, 0, math.huge end
+    local a2, b2, c2 = a.x * a.x + a.y * a.y, b.x * b.x + b.y * b.y, c.x * c.x + c.y * c.y
+    local ux = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d
+    local uy = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d
+    return ux, uy, (a.x - ux) ^ 2 + (a.y - uy) ^ 2
+  end
+
+  local triangles = {{count + 1, count + 2, count + 3}}
+  for index = 1, count do
+    local p = all[index]
+    local kept, edges, order = {}, {}, {}
+    for _, t in ipairs(triangles) do
+      local ux, uy, r2 = circumcircle(t)
+      if (p.x - ux) ^ 2 + (p.y - uy) ^ 2 < r2 then
+        for k = 1, 3 do
+          local e1, e2 = t[k], t[k % 3 + 1]
+          local key = math.min(e1, e2) * 4096 + math.max(e1, e2)
+          if edges[key] then
+            edges[key].count = edges[key].count + 1
+          else
+            edges[key] = {e1, e2, count = 1}
+            order[#order + 1] = key
+          end
+        end
+      else
+        kept[#kept + 1] = t
+      end
+    end
+    triangles = kept
+    for _, key in ipairs(order) do
+      local edge = edges[key]
+      if edge.count == 1 then triangles[#triangles + 1] = {edge[1], edge[2], index} end
+    end
+  end
+
+  local result = {}
+  for _, t in ipairs(triangles) do
+    if t[1] <= count and t[2] <= count and t[3] <= count then
+      local sorted = {t[1], t[2], t[3]}
+      table.sort(sorted)
+      result[#result + 1] = sorted
+    end
+  end
+  table.sort(result, function(a, b)
+    if a[1] ~= b[1] then return a[1] < b[1] end
+    if a[2] ~= b[2] then return a[2] < b[2] end
+    return a[3] < b[3]
+  end)
+  return result
+end
+
+-- Where the light comes from: above-left and towards the viewer (screen y points down).
+local lightX, lightY, lightZ = -0.55, -0.62, 0.56
+
+-- Reused for every wind-bent facet, so swaying crowns allocate nothing per frame.
+local scratchPoints = {0, 0, 0, 0, 0, 0}
 
 local function canopyRadius(style, angle)
   local sx = style.width
@@ -73,90 +150,110 @@ local function canopyRadius(style, angle)
   return ellipse
 end
 
+-- A low-poly crown: a lumpy silhouette filled with a few large, irregular facets, each lit as
+-- a flat plane on a dome. Light from the upper left and shade on the lower right give the cut,
+-- gem-like planes of hand-drawn low-poly trees, rather than rings of wedges around a hub.
 local function makeCanopy(rng, style, baseColor, seed)
-  local sectors = style.sectors or 13
-  local rings = style.rings or 3
-  local vertices = {}
-  local profile = {}
-  local rawProfile = {}
-  local angleJitter = {}
-  local crownSkew = rng:random(-11, 11)
-  local crownLift = rng:random(-6, 4)
+  local width, height = style.width, style.height
+
+  -- The silhouette: the shape's outline, broken into soft lumps and flattened underneath.
+  local outline = {}
+  local count = math.max(16, (style.sectors or 11) * 2)
+  local lean = rng:random(-8, 8)
   local lobePhase = rng:random() * tau
-  local lobeCount = rng:random(2, 5)
-  local dent = rng:random(1, sectors)
-
-  for index = 1, sectors do
-    rawProfile[index] = rng:random(73, 119) / 100
-    angleJitter[index] = rng:random(-12, 12) / 100
+  local lobeCount = rng:random(3, 5)
+  for index = 1, count do
+    local angle = (index - 1) / count * tau + rng:random(-6, 6) / 100
+    -- Broad lobes plus small bites, so the edge reads as clumps of leaves, not a gem.
+    local radius = canopyRadius(style, angle) * 1.12
+      * (0.92 + 0.1 * math.sin(angle * lobeCount + lobePhase))
+      * (index % 2 == 0 and rng:random(84, 96) or rng:random(98, 110)) / 100
+    if style.shape == "spiky" then
+      radius = radius * (index % 2 == 0 and 0.74 or 1.1)
+    end
+    local x, y = math.cos(angle) * radius, math.sin(angle) * radius
+    if y > 0 then y = y * 0.72 end
+    x = x + lean * (-y / height)
+    if style.shape == "conifer" then
+      local vertical = clamp((y / height + 1) * 0.5, 0, 1)
+      x = x * (0.18 + vertical * 0.95)
+      y = y - height * 0.04
+    elseif style.shape == "windswept" then
+      x = x + (-y / height) * width * 0.27
+      y = y + math.max(0, math.abs(x) / width - 0.30) * height * 0.12
+    elseif style.shape == "droop" then
+      y = y + math.abs(x / width) ^ 1.7 * height * 0.24
+    end
+    outline[index] = point(x, y)
   end
-  -- Smooth neighboring radii just enough to make broad lobes, while preserving
-  -- a deliberate bite and a few sharp polygonal corners in the silhouette.
-  for index = 1, sectors do
-    local previous = rawProfile[(index - 2) % sectors + 1]
-    local current = rawProfile[index]
-    local following = rawProfile[index % sectors + 1]
-    profile[index] = (previous + current * 2 + following) / 4
-    profile[index] = profile[index]
-      * (0.94 + 0.09 * math.sin((index - 1) / sectors * tau * lobeCount + lobePhase))
-  end
-  profile[dent] = profile[dent] * rng:random(68, 80) / 100
-  profile[dent % sectors + 1] = profile[dent % sectors + 1] * rng:random(82, 92) / 100
-
-  vertices[1] = {point(crownSkew * 0.28 + rng:random(-4, 4), crownLift + rng:random(-3, 3))}
-
-  for ring = 1, rings do
-    vertices[ring + 1] = {}
-    local fraction = ring / rings
-    -- The inner rings are deliberately uneven so triangles do not converge
-    -- into a conspicuous regular star.
-    for index = 1, sectors do
-      local angle = (index - 1) / sectors * tau
-        + (ring % 2 == 0 and 0.11 or -0.04)
-        + angleJitter[index] * fraction
-        + rng:random(-5, 5) / 100
-      local edge = canopyRadius(style, angle)
-      local radialJitter = ring == rings and profile[index]
-        or rng:random(69, 116) / 100
-      local radius = edge * fraction * radialJitter
-      local x = math.cos(angle) * radius + crownSkew * fraction ^ 1.7
-      local y = math.sin(angle) * radius + crownLift * fraction
-      if style.shape == "conifer" then
-        local vertical = clamp((y / style.height + 1) * 0.5, 0, 1)
-        x = x * (0.25 + vertical * 0.88)
-        y = y - style.height * 0.04
-      elseif style.shape == "windswept" then
-        x = x + (-y / style.height) * style.width * 0.27
-        y = y + math.max(0, math.abs(x) / style.width - 0.30) * style.height * 0.12
-      elseif style.shape == "droop" then
-        y = y + math.abs(x / style.width) ^ 1.7 * style.height * 0.24
+  -- Trim lone points that jut well past both neighbours, which read as thorns, not leaves.
+  if style.shape ~= "spiky" then
+    local lengths = {}
+    for index, p in ipairs(outline) do lengths[index] = math.sqrt(p.x * p.x + p.y * p.y) end
+    for index, p in ipairs(outline) do
+      local limit = (lengths[(index - 2) % count + 1] + lengths[index % count + 1]) * 0.5 * 1.12
+      if lengths[index] > limit then
+        p.x, p.y = p.x * limit / lengths[index], p.y * limit / lengths[index]
       end
-      -- Pull inner vertices away from a single hub to break the starburst.
-      if ring < rings then
-        x = x + math.sin(index * 2.17 + seed) * style.width * 0.045
-        y = y + math.cos(index * 1.63 + seed) * style.height * 0.045
-      end
-      vertices[ring + 1][index] = point(x, y)
     end
   end
 
-  local triangles = {}
-  local center = vertices[1][1]
-  for index = 1, sectors do
-    local nextIndex = index % sectors + 1
-    addTriangle(triangles, center, vertices[2][index], vertices[2][nextIndex], baseColor, seed + index)
-  end
-  for ring = 2, rings do
-    local inner, outer = vertices[ring], vertices[ring + 1]
-    for index = 1, sectors do
-      local nextIndex = index % sectors + 1
-      if (index + ring) % 2 == 0 then
-        addTriangle(triangles, inner[index], outer[index], outer[nextIndex], baseColor, seed + index * 3 + ring)
-        addTriangle(triangles, inner[index], outer[nextIndex], inner[nextIndex], baseColor, seed + index * 7 + ring)
-      else
-        addTriangle(triangles, inner[index], outer[index], inner[nextIndex], baseColor, seed + index * 5 + ring)
-        addTriangle(triangles, inner[nextIndex], outer[index], outer[nextIndex], baseColor, seed + index * 11 + ring)
+  -- A few interior points kept well apart, so the facets come out large.
+  local interior = {}
+  local wanted = math.max(6, (style.rings or 3) * 4 + rng:random(0, 4))
+  local spacing = math.min(width, height) * 0.3
+  for _ = 1, 240 do
+    if #interior >= wanted then break end
+    local x = rng:random(-100, 100) / 100 * width * 0.85
+    local y = rng:random(-100, 100) / 100 * height * 0.85
+    if insidePolygon(x, y, outline) then
+      local clear = true
+      for _, p in ipairs(interior) do
+        if (p.x - x) ^ 2 + (p.y - y) ^ 2 < spacing * spacing then clear = false; break end
       end
+      if clear then
+        for _, p in ipairs(outline) do
+          if (p.x - x) ^ 2 + (p.y - y) ^ 2 < (spacing * 0.5) ^ 2 then clear = false; break end
+        end
+      end
+      if clear then interior[#interior + 1] = point(x, y) end
+    end
+  end
+
+  local points, heights = {}, {}
+  for index, p in ipairs(outline) do
+    points[index] = p
+    heights[index] = rng:random(0, 25) / 100
+  end
+  -- The dome peaks up and to the left of centre, towards the light.
+  local peakX, peakY = -width * 0.12, -height * 0.2
+  for _, p in ipairs(interior) do
+    points[#points + 1] = p
+    local dx, dy = (p.x - peakX) / width, (p.y - peakY) / height
+    heights[#points] = math.max(0.25, 1 - math.sqrt(dx * dx + dy * dy) * 1.15) + rng:random(-12, 12) / 100
+  end
+
+  local triangles = {}
+  local depth = math.min(width, height)
+  for _, t in ipairs(delaunay(points)) do
+    local a, b, c = points[t[1]], points[t[2]], points[t[3]]
+    local cx, cy = (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3
+    if insidePolygon(cx, cy, outline) then
+      local az, bz, cz = heights[t[1]] * depth, heights[t[2]] * depth, heights[t[3]] * depth
+      local ux, uy, uz = b.x - a.x, b.y - a.y, bz - az
+      local vx, vy, vz = c.x - a.x, c.y - a.y, cz - az
+      local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+      if nz < 0 then nx, ny, nz = -nx, -ny, -nz end
+      local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+      local light = length > 1e-9 and (nx * lightX + ny * lightY + nz * lightZ) / length or lightZ
+      local amount = clamp((light - 0.55) * 1.35, -0.48, 0.34)
+        + colorDistance(seed, cx, cy) * 0.14 - 0.07
+      -- The lower crown sits in its own shade.
+      if cy > height * 0.12 then amount = amount - 0.1 end
+      triangles[#triangles + 1] = {
+        points = {a.x, a.y, b.x, b.y, c.x, c.y},
+        color = shade(baseColor, clamp(amount, -0.55, 0.36)),
+      }
     end
   end
   return triangles
@@ -363,8 +460,20 @@ function Tree.new(options)
   self.trunkHeight = options.trunkHeight or rng:random(62, 78)
   self.trunkWidth = options.trunkWidth or rng:random(8, 12)
   self.trunkColor = options.trunkColor or {0.32, 0.18, 0.09, 1}
-  self.canopyY = -self.trunkHeight - (options.canopyLift or 5)
+  -- The crown sits down over the top of the trunk rather than perched on it.
+  self.canopyY = -self.trunkHeight * 0.88 - (options.canopyLift or 5)
   self.canopies = makeCanopies(rng, options)
+  -- The crown's vertical extent, relative to the trunk top, so wind can bend the top the most.
+  local crownTop, crownBottom = math.huge, -math.huge
+  for _, canopy in ipairs(self.canopies) do
+    for _, triangle in ipairs(canopy.triangles) do
+      for k = 2, 6, 2 do
+        local y = canopy.y + triangle.points[k]
+        crownTop, crownBottom = math.min(crownTop, y), math.max(crownBottom, y)
+      end
+    end
+  end
+  self.crownTop, self.crownBottom = crownTop, crownBottom
   self.wood = makeWood(rng, self, options)
   return self
 end
@@ -392,28 +501,47 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
 
   love.graphics.push()
   love.graphics.translate(trunkTopX, self.canopyY)
-  if rendering and rendering.pixelWind then
-    local phase = (self.seed % 997) / 71
-    local breeze = math.sin((rendering.elapsed or 0) * 1.65 + phase)
-    local gust = math.sin((rendering.elapsed or 0) * 0.47 + phase * 1.73) * 0.38
-    local grid = rendering.pixelGrid or 3
-    local offset = (breeze + gust) * (rendering.windStrength or 0) * 0.72
-    love.graphics.translate(math.floor(offset / grid + 0.5) * grid, 0)
-  end
   if rendering and rendering.windShader then
     rendering.windShader:send("elapsed", rendering.elapsed or 0)
     rendering.windShader:send("strength", rendering.windStrength or 0)
     rendering.windShader:send("phase", (self.seed % 997) / 71)
     love.graphics.setShader(rendering.windShader)
   end
-  for _, canopy in ipairs(self.canopies) do
-    love.graphics.push()
-    love.graphics.translate(canopy.x, canopy.y)
-    for _, triangle in ipairs(canopy.triangles) do
-      love.graphics.setColor(triangle.color)
-      love.graphics.polygon("fill", triangle.points)
+  if rendering and rendering.pixelWind then
+    -- The crown shears like a sheet of leaves: its base, where it meets the trunk, stays put,
+    -- and every point above shifts sideways in proportion to its height. The shift is the same
+    -- for the whole crown at a given height, so it leans as one piece rather than rippling.
+    local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
+    local phase = (self.seed % 997) / 71
+    local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
+    local grid = rendering.pixelGrid or 3
+    local base, span = self.crownBottom, math.max(1, self.crownBottom - self.crownTop)
+    -- Sideways travel at the very top of the crown.
+    local lean = breeze * strength * 1.6
+    local flat = scratchPoints
+    for _, canopy in ipairs(self.canopies) do
+      for _, triangle in ipairs(canopy.triangles) do
+        local points = triangle.points
+        for k = 1, 5, 2 do
+          local vx, vy = canopy.x + points[k], canopy.y + points[k + 1]
+          local offsetX = lean * clamp((base - vy) / span, 0, 1)
+          flat[k] = vx + math.floor(offsetX / grid + 0.5) * grid
+          flat[k + 1] = vy
+        end
+        love.graphics.setColor(triangle.color)
+        love.graphics.polygon("fill", flat)
+      end
     end
-    love.graphics.pop()
+  else
+    for _, canopy in ipairs(self.canopies) do
+      love.graphics.push()
+      love.graphics.translate(canopy.x, canopy.y)
+      for _, triangle in ipairs(canopy.triangles) do
+        love.graphics.setColor(triangle.color)
+        love.graphics.polygon("fill", triangle.points)
+      end
+      love.graphics.pop()
+    end
   end
   love.graphics.setShader()
   love.graphics.pop()
