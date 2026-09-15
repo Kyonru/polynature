@@ -629,6 +629,11 @@ function love.mousepressed(x, y, button)
       return
     end
   end
+  -- Right-clicking the gallery sets off a burst that throws plants back and lets them spring home.
+  if button == 2 and not pages[currentPage].scenes then
+    renderer:addImpulse({x = x, y = y, radius = 130, strength = 44})
+    return
+  end
   if button ~= 1 then return end
   for index, rect in ipairs(pageRects) do
     if inside(rect, x, y) then
@@ -673,6 +678,9 @@ end
 function love.update(dt)
   renderer:update(dt)
   if seasons[seasonIndex].cycle then renderer:setSeason(renderer:getSeason() + dt * 0.04) end
+  -- The pointer pushes plants aside as it passes over them (the Scenes page maps it into each scene).
+  local mouseX, mouseY = love.mouse.getPosition()
+  renderer:setPushers({{x = mouseX, y = mouseY, radius = 70, strength = 16}})
   if captureQueued then
     captureFrames = captureFrames + 1
     if captureFrames >= 120 then love.event.quit() end
@@ -798,15 +806,17 @@ local function sceneBoxes()
 end
 
 local function drawScenes()
+  local mouseX, mouseY = love.mouse.getPosition()
   for index, box in ipairs(sceneBoxes()) do
     local scale = box.width / sceneWidth
+    local originY = topView and box.y + math.max(0, box.height - 24 - sceneTopDepth * scale) * 0.5
+      or box.y + box.height - 26 - sceneDepth * scale
     love.graphics.push()
-    if topView then
-      love.graphics.translate(box.x, box.y + math.max(0, box.height - 24 - sceneTopDepth * scale) * 0.5)
-    else
-      love.graphics.translate(box.x, box.y + box.height - 26 - sceneDepth * scale)
-    end
+    love.graphics.translate(box.x, originY)
     love.graphics.scale(scale)
+    -- The pointer, in this scene's own coordinates.
+    renderer:setPushers({{x = (mouseX - box.x) / scale, y = (mouseY - originY) / scale,
+      radius = 70 / scale, strength = 16 / scale}})
     renderer:drawScene(scenes[index], {shadows = shadowMode()})
     love.graphics.pop()
   end
@@ -893,8 +903,8 @@ local function drawInterface(width, height)
   end
   love.graphics.setFont(smallFont)
   love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)
-  love.graphics.print("Click an asset to select it  ·  right-click a setting to step back  ·  "
-    .. "- / = light height  ·  V seeds subject  ·  Esc quit", 34, height - 26)
+  love.graphics.print("Click an asset to select it  ·  hover to push plants, right-click to burst  ·  "
+    .. "right-click a setting to step back  ·  - / = light height  ·  V seeds subject  ·  Esc quit", 34, height - 26)
 end
 
 local function ensurePixelCanvas(width, height)

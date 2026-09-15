@@ -12,6 +12,7 @@ function Renderer.new(options)
   options = options or {}
   local self = setmetatable({}, Renderer)
   self.elapsed = 0
+  self.pushers, self.impulses = {}, {}
   self.windStrength = options.windStrength or 3.2
   self.windEnabled = options.windEnabled ~= false
   self.pixelMode = options.pixelMode or false
@@ -55,6 +56,53 @@ end
 
 function Renderer:update(dt)
   self.elapsed = self.elapsed + dt
+  for index = #self.impulses, 1, -1 do
+    local impulse = self.impulses[index]
+    impulse.age = impulse.age + dt
+    if impulse.age >= impulse.duration then table.remove(self.impulses, index) end
+  end
+end
+
+-- Things that push plants aside as they pass, such as a player walking through grass: a list of
+-- {x =, y =, radius = 60, strength = 12}, in the coordinates assets are drawn at, replacing the
+-- last list. Plants within `radius` lean away by up to `strength` pixels at their tops, and trees
+-- bend less. Call it whenever the pushers move.
+function Renderer:setPushers(list)
+  self.pushers = list or {}
+end
+
+-- A burst that shoves plants away and lets them spring back, such as an explosion or a landing:
+-- {x =, y =, radius = 80, strength = 24, duration = 1.2}. It fades out over `duration` seconds.
+function Renderer:addImpulse(impulse)
+  assert(type(impulse) == "table" and type(impulse.x) == "number" and type(impulse.y) == "number",
+    "polytrees: an impulse needs x and y")
+  self.impulses[#self.impulses + 1] = {x = impulse.x, y = impulse.y, radius = impulse.radius or 80,
+    strength = impulse.strength or 24, duration = impulse.duration or 1.2, age = 0}
+end
+
+-- How far pushers and impulses shove an asset drawn at (x, y), in the asset's own units: away from
+-- each source, most at its middle and fading to nothing at its radius. From the side, how far
+-- back or forward a source stands counts for less than how far across.
+local function pushAt(self, object, x, y, scale)
+  if #self.pushers == 0 and #self.impulses == 0 then return nil, nil end
+  local depth = object.view == "top" and 1 or 0.4
+  local px, py = 0, 0
+  local function add(source, strength)
+    local radius = source.radius or 60
+    local dx, dy = x - source.x, (y - source.y) * depth
+    local distance = math.sqrt(dx * dx + dy * dy)
+    if distance >= radius or distance < 0.001 then return end
+    local reach = 1 - distance / radius
+    local amount = strength * reach * reach * (3 - 2 * reach)
+    px, py = px + dx / distance * amount, py + dy / distance * amount
+  end
+  for _, pusher in ipairs(self.pushers) do add(pusher, pusher.strength or 12) end
+  for _, impulse in ipairs(self.impulses) do
+    local fade = 1 - impulse.age / impulse.duration
+    add(impulse, impulse.strength * fade * fade * math.cos(impulse.age * 9))
+  end
+  local total = (object.scale or 1) * (scale or 1)
+  return px / total, py / total
 end
 
 function Renderer:setPixelMode(enabled)
@@ -187,9 +235,11 @@ function Renderer:setTheme(theme)
   self.theme = theme.isTheme and theme or nil
 end
 
-local function rendering(self, material, softShadow, shadowPass, phase)
+local function rendering(self, material, softShadow, shadowPass, phase, pushX, pushY)
   return {
     phase = phase,
+    pushX = pushX,
+    pushY = pushY,
     material = material,
     wind = self.windEnabled,
     pixelWind = self.windEnabled and self.pixelMode,
@@ -212,7 +262,8 @@ function Renderer:draw(object, x, groundY, options)
   if material then
     Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
   end
-  object:draw(x, groundY, options.scale, rendering(self, material, options.shadow, nil, options.phase))
+  local pushX, pushY = pushAt(self, object, x, groundY, options.scale)
+  object:draw(x, groundY, options.scale, rendering(self, material, options.shadow, nil, options.phase, pushX, pushY))
 end
 
 -- Draws a scene from PolyTrees.scatter, or any list of {asset =, x =, y =, scale =} entries, in
@@ -241,7 +292,9 @@ function Renderer:drawScene(scene, options)
   end
   if shadows == "cast" then
     self:beginShadows()
-    for _, entry in ipairs(visible) do self:drawShadow(entry.asset, entry.x, entry.y, {scale = entry.scale}) end
+    for _, entry in ipairs(visible) do
+      self:drawShadow(entry.asset, entry.x, entry.y, {scale = entry.scale, phase = entry.phase})
+    end
     self:endShadows()
   end
   local soft = shadows == "soft"
@@ -284,7 +337,8 @@ function Renderer:drawShadow(object, x, groundY, options)
   local reach = self.styleValues.topShadowLength or 0.3
   Materials.send(material, "shadowOffset", {-self.lightX / height * reach, -self.lightY / height * reach})
   Materials.send(material, "shadowPass", 1)
-  object:draw(x, groundY, options.scale, rendering(self, material, false, true))
+  local pushX, pushY = pushAt(self, object, x, groundY, options.scale)
+  object:draw(x, groundY, options.scale, rendering(self, material, false, true, options.phase, pushX, pushY))
   Materials.send(material, "shadowPass", 0)
 end
 

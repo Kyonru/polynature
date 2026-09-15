@@ -18,6 +18,8 @@ with soft shadows and plant wind animation—without image assets or dependencie
 - Side and top views of every asset, with cast shadows and wind in both
 - Seasons and snow on the GPU (autumn colours, falling leaves, dry grass, snow on what faces up)
   and tree growth from sapling to full size
+- Plants that react: pushers bend grass and stems aside as a player passes, and impulses throw
+  them back and let them spring home
 - Seeded scenes from biomes (forest, meadow, taiga, swamp, desert, crystal, or your own), with
   spacing, clumps, paths to keep clear, and one call to draw them with culling
 - Post effects for a canvas of assets (silhouette outlines, oil paint, custom) and themes with
@@ -98,6 +100,7 @@ right-click to step back.
   Undergrowth, Growth, Scenes, Seeds): jump directly to a page
 - `Space` or `R`: generate another deterministic set
 - Click an item: select it and show its seed and triangle count; click it again to deselect
+- Hover over plants to push them aside; right-click the gallery to set off a burst
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
 - `W`: toggle animated canopy wind
 - `[` / `]`: adjust wind strength

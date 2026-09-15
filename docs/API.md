@@ -229,6 +229,30 @@ A tree's `evergreen` option overrides whether it keeps its leaves. Its `growth` 
 1, builds it younger: shorter and thinner, with a smaller crown, fewer forks and fewer tiers, so a
 row of the same seed at 0.15, 0.4, 0.7 and 1 shows one tree growing up.
 
+### Interaction
+
+Plants can react to what happens around them. Pushers lean plants away as they pass, such as a
+player walking through grass, and impulses shove them away and let them spring back, such as an
+explosion or a landing. Both use the coordinates assets are drawn at:
+
+```lua
+function love.update(dt)
+  renderer:update(dt)
+  renderer:setPushers({{x = player.x, y = player.y, radius = 60, strength = 12}})
+end
+
+function explode(x, y)
+  renderer:addImpulse({x = x, y = y, radius = 120, strength = 40, duration = 1.2})
+end
+```
+
+Grass, ferns and flower stems bend by up to `strength` pixels at their tops (times `windFlex`), bush
+lobes shift, and tree crowns bend about a third as far; stone, wood and cacti stay put. From the side,
+how far in front or behind a source stands counts for less than how far across; from above, plants
+lean away in both directions. `setPushers` replaces the last list, so call it whenever pushers move;
+impulses fade out on their own as `renderer:update` runs. With no pushers or impulses nothing is
+computed.
+
 ### Scenes and biomes
 
 `PolyTrees.scatter(options)` fills an area with seeded assets from a biome. Bigger things are placed

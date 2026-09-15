@@ -945,9 +945,14 @@ function Tree:draw(x, groundY, fitScale, rendering)
       local direction = rendering.windDirection or 0
       lean = (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6
     end
+    -- Pushed aside by a passer-by or a burst; a crown gives less than a stem.
+    if rendering and rendering.pushX then lean = lean + rendering.pushX * 0.35 end
     local send = Materials.send
     if self.view == "top" then
       local leanX, leanY = Materials.topLean(rendering, self.seed + (rendering and rendering.phase or 0))
+      if rendering and rendering.pushX then
+        leanX, leanY = leanX + rendering.pushX * 0.35, leanY + rendering.pushY * 0.35
+      end
       send(material, "windMode", 3)
       send(material, "topLean", {leanX, leanY})
       send(material, "heightSpan", self.maxHeight)

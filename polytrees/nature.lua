@@ -1729,7 +1729,10 @@ function Nature:draw(x,groundY,fitScale,rendering)
     if self.view=="top" then
       -- Seen from above, plants sway along the wind by their height; stone stays still.
       local leanX,leanY=0,0
-      if swaying[self.kind] then leanX,leanY=Materials.topLean(rendering,seed) end
+      if swaying[self.kind] then
+        leanX,leanY=Materials.topLean(rendering,seed)
+        if rendering and rendering.pushX then leanX,leanY=leanX+rendering.pushX,leanY+rendering.pushY end
+      end
       send(material,"windMode",(leanX~=0 or leanY~=0) and 3 or 0)
       send(material,"topLean",{leanX,leanY})
       send(material,"heightSpan",self.maxHeight)
@@ -1764,15 +1767,23 @@ function Nature:draw(x,groundY,fitScale,rendering)
   love.graphics.setColor(1,1,1,1)
   for index,group in ipairs(self.flexible) do
     if material then
-      if wind then
-        local time=rendering.elapsed or 0
-        local strength=rendering.windStrength or 0
-        local phase=seed*0.17+group.phase+index*0.41
-        local breeze=math.sin(time*1.28+phase)
-        local gust=math.sin(time*0.43+phase*1.61)*0.38
+      local pushX=rendering and rendering.pushX
+      if wind or pushX then
+        local lean,lift=0,0
+        if wind then
+          local time=rendering.elapsed or 0
+          local strength=rendering.windStrength or 0
+          local phase=seed*0.17+group.phase+index*0.41
+          local breeze=math.sin(time*1.28+phase)
+          local gust=math.sin(time*0.43+phase*1.61)*0.38
+          lean=windSway(breeze+gust,rendering)*strength*1.34*group.flex
+          lift=math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex
+        end
+        -- A passer-by or a burst bends the stems away, as far as they flex.
+        if pushX then lean=lean+pushX*group.flex end
         send(material,"windMode",1)
-        send(material,"lean",windSway(breeze+gust,rendering)*strength*1.34*group.flex)
-        send(material,"lift",math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex)
+        send(material,"lean",lean)
+        send(material,"lift",lift)
         send(material,"bendBase",0)
         send(material,"bendSpan",group.height)
         send(material,"ease",1)
@@ -1788,6 +1799,8 @@ function Nature:draw(x,groundY,fitScale,rendering)
   for index,group in ipairs(self.animated) do
     love.graphics.push()
     love.graphics.translate(group.x,group.y)
+    -- A passer-by or a burst shoves the lobe sideways.
+    if rendering and rendering.pushX then love.graphics.translate(rendering.pushX*0.4,0) end
     -- Lobes are drawn from their centres, so the shadow pass is told where the ground is.
     if material then
       send(material,"windMode",0)
