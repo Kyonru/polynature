@@ -9,6 +9,8 @@ with soft shadows and plant wind animation—without image assets or dependencie
 ## Features
 
 - Trees, bushes, flowers, rocks, and mineral clusters from one renderer
+- Undergrowth: grass, ferns, mushrooms, logs and stumps, cacti, and ground cover (clover, moss,
+  pebbles, fallen leaves)
 - Eight tree species (oak, birch, maple, willow, acacia, baobab, pine, cypress) that vary
   by seed within their kind, and branched crowns grown from a branch structure
 - Lighting on the GPU from any direction, free to animate, with rich, classic and toon colour
@@ -65,7 +67,8 @@ function love.draw()
 end
 ```
 
-Create other assets with `newBush`, `newFlower`, and `newMineral`. See the
+Create other assets with `newBush`, `newFlower`, `newMineral`, `newGrass`, `newFern`,
+`newMushroom`, `newLog`, `newCactus`, and `newGroundCover`. See the
 [API reference](docs/API.md) for every generator and renderer option.
 
 Fine-grained controls include flower `stemWidth`, `leaves`, `leafSize`, and
@@ -89,7 +92,8 @@ Every setting below is also a button in the toolbar under the title: click it to
 right-click to step back.
 
 - `Left` / `Right`, `A` / `D`, or `Tab`: change showcase page
-- `1`–`9` or the page tabs: jump directly to a page
+- `1`–`9` or the page tabs (Overview, Trees, Species, Bushes, Flowers, Rocks, Minerals,
+  Undergrowth, Scenes, Seeds): jump directly to a page
 - `Space` or `R`: generate another deterministic set
 - Click an item: select it and show its seed and triangle count; click it again to deselect
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering

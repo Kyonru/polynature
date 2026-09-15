@@ -43,6 +43,32 @@ function PolyTrees.newMineral(options)
   return Nature.new("mineral", options)
 end
 
+-- Undergrowth.
+function PolyTrees.newGrass(options)
+  return Nature.new("grass", options)
+end
+
+function PolyTrees.newFern(options)
+  return Nature.new("fern", options)
+end
+
+function PolyTrees.newMushroom(options)
+  return Nature.new("mushroom", options)
+end
+
+-- A lying log, or a stump with style = "stump".
+function PolyTrees.newLog(options)
+  return Nature.new("log", options)
+end
+
+function PolyTrees.newCactus(options)
+  return Nature.new("cactus", options)
+end
+
+function PolyTrees.newGroundCover(options)
+  return Nature.new("groundcover", options)
+end
+
 -- The colour style renderers use unless given their own: "rich" (the default) warms lit faces
 -- and cools shade, "classic" blends towards white and black, "toon" lights in flat bands, or a
 -- style registered with PolyTrees.registerColorStyle.

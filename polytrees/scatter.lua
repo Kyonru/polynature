@@ -7,7 +7,8 @@ local Nature = require("polytrees.nature")
 
 local Scatter = {}
 
-local kinds = {tree = true, bush = true, flower = true, rock = true, mineral = true}
+local kinds = {tree = true, bush = true, flower = true, rock = true, mineral = true, grass = true, fern = true,
+  mushroom = true, log = true, cactus = true, groundcover = true}
 
 -- A small seeded generator, so a scene never depends on anyone else's random state.
 local function newRandom(seed)
@@ -27,45 +28,70 @@ local stones = {{0.42, 0.44, 0.43}, {0.50, 0.48, 0.44}, {0.36, 0.38, 0.40}}
 -- Each entry: `kind`; `species` for trees; `weight`, how often it is picked (1); `spacing`, the
 -- room it needs around it at scale 1; `scale`, a {min, max} range ({1, 1}); `clump`, a {min, max}
 -- count of copies gathered around each one, within `clumpSpread` (1.6 spacings); `colors`, a list
--- each asset picks its colour from, unless the scene has a theme; `name`; and `options` for the
--- asset itself. A biome may also set `density` and `theme`.
+-- each asset picks its colour from, unless the scene has a theme; `understory`, true for small
+-- plants that may grow under larger things' room (though not under each other's); `name`; and
+-- `options` for the asset itself. A biome may also set `density` and `theme`.
+local grasses = {{0.36, 0.60, 0.20}, {0.44, 0.64, 0.24}, {0.30, 0.52, 0.18}}
+local mushrooms = {{0.78, 0.22, 0.18}, {0.66, 0.46, 0.28}, {0.86, 0.70, 0.46}}
 Scatter.biomes = {
   forest = {entries = {
     {kind = "tree", species = "oak", weight = 3, spacing = 90, scale = {0.85, 1.1}},
     {kind = "tree", species = "maple", weight = 1, spacing = 85, scale = {0.85, 1.05}},
     {kind = "tree", species = "birch", weight = 2, spacing = 60, scale = {0.8, 1.05}},
-    {kind = "bush", weight = 3, spacing = 50, scale = {0.6, 0.9}, colors = leaves},
+    {kind = "log", weight = 1, spacing = 80, scale = {0.7, 1}, options = {moss = 0.5}},
+    {kind = "bush", weight = 3, spacing = 50, scale = {0.6, 0.9}, colors = leaves, understory = true},
+    {kind = "fern", weight = 2, spacing = 40, scale = {0.7, 1}, understory = true},
     {kind = "flower", weight = 1, spacing = 34, scale = {0.5, 0.7}, clump = {2, 3}, colors = blooms,
-      options = {flowers = 1}},
+      understory = true, options = {flowers = 1}},
     {kind = "rock", weight = 1, spacing = 40, scale = {0.35, 0.6}, colors = stones},
+    {kind = "grass", weight = 3, spacing = 24, scale = {0.8, 1.1}, clump = {2, 4}, colors = grasses, understory = true},
+    {kind = "mushroom", weight = 1, spacing = 20, scale = {0.7, 1}, clump = {1, 3}, colors = mushrooms,
+      understory = true},
   }},
   meadow = {density = 0.8, entries = {
     {kind = "tree", species = "oak", weight = 1, spacing = 170, scale = {0.8, 1}},
     {kind = "bush", weight = 2, spacing = 64, scale = {0.55, 0.85}, colors = leaves},
-    {kind = "flower", weight = 4, spacing = 34, scale = {0.5, 0.75}, clump = {2, 4}, colors = blooms},
+    {kind = "groundcover", weight = 1, spacing = 60, colors = grasses, understory = true, options = {style = "clover"}},
     {kind = "rock", weight = 1, spacing = 44, scale = {0.3, 0.5}, colors = stones},
+    {kind = "flower", weight = 4, spacing = 34, scale = {0.5, 0.75}, clump = {2, 4}, colors = blooms, understory = true},
+    {kind = "grass", weight = 5, spacing = 22, scale = {0.8, 1.2}, clump = {2, 5}, colors = grasses, understory = true},
   }},
   taiga = {entries = {
     {kind = "tree", species = "pine", weight = 4, spacing = 60, scale = {0.75, 1.1}},
     {kind = "tree", species = "cypress", weight = 2, spacing = 48, scale = {0.8, 1}},
+    {kind = "log", weight = 1, spacing = 52, scale = {0.8, 1}, options = {style = "stump"}},
+    {kind = "groundcover", weight = 2, spacing = 60, understory = true, options = {style = "moss"}},
     {kind = "rock", weight = 2, spacing = 50, scale = {0.4, 0.8}, colors = stones, options = {pieces = 2}},
     {kind = "bush", weight = 1, spacing = 46, scale = {0.5, 0.7}, colors = leaves},
+    {kind = "fern", weight = 2, spacing = 40, scale = {0.6, 0.9}, understory = true},
+    {kind = "mushroom", weight = 1, spacing = 20, scale = {0.7, 1}, clump = {1, 3}, colors = mushrooms,
+      understory = true, options = {style = "cone", spots = false}},
   }},
   swamp = {entries = {
     {kind = "tree", species = "willow", weight = 3, spacing = 100, scale = {0.85, 1.1}},
-    {kind = "bush", weight = 3, spacing = 52, scale = {0.6, 0.95}, colors = leaves},
-    {kind = "flower", weight = 1, spacing = 34, scale = {0.5, 0.7}, clump = {2, 3},
+    {kind = "log", weight = 1, spacing = 80, scale = {0.7, 1}, options = {moss = 0.9}},
+    {kind = "bush", weight = 3, spacing = 52, scale = {0.6, 0.95}, colors = leaves, understory = true},
+    {kind = "fern", weight = 2, spacing = 40, scale = {0.8, 1.1}, understory = true},
+    {kind = "flower", weight = 1, spacing = 34, scale = {0.5, 0.7}, clump = {2, 3}, understory = true,
       colors = {{0.62, 0.46, 0.90}, {0.96, 0.94, 0.86}, {0.94, 0.36, 0.52}}, options = {style = "tulip", flowers = 1}},
+    {kind = "grass", weight = 3, spacing = 22, scale = {0.8, 1.1}, clump = {2, 4}, colors = grasses, understory = true,
+      options = {blades = 6, height = 56, width = 22}},
   }},
   desert = {theme = "desert", density = 0.6, entries = {
     {kind = "tree", species = "acacia", weight = 2, spacing = 150, scale = {0.8, 1}},
     {kind = "tree", species = "baobab", weight = 1, spacing = 130, scale = {0.8, 1}},
+    {kind = "cactus", weight = 2, spacing = 55, scale = {0.8, 1.1}},
     {kind = "rock", weight = 4, spacing = 55, scale = {0.4, 0.9}, clump = {1, 3}},
     {kind = "bush", weight = 2, spacing = 45, scale = {0.4, 0.6}},
+    {kind = "cactus", weight = 1, spacing = 44, scale = {0.8, 1}, options = {style = "prickly"}},
     {kind = "mineral", weight = 1, spacing = 40, scale = {0.4, 0.6}},
+    {kind = "cactus", weight = 2, spacing = 32, scale = {0.7, 1}, clump = {1, 2}, options = {style = "barrel"}},
+    {kind = "grass", weight = 2, spacing = 26, scale = {0.7, 1}, understory = true,
+      colors = {{0.72, 0.64, 0.34}, {0.66, 0.58, 0.30}}},
   }},
   crystal = {entries = {
     {kind = "rock", weight = 3, spacing = 64, scale = {0.5, 1}, colors = stones, options = {pieces = 3}},
+    {kind = "groundcover", weight = 2, spacing = 56, colors = stones, understory = true, options = {style = "pebbles"}},
     {kind = "mineral", weight = 4, spacing = 50, scale = {0.5, 0.9}, clump = {1, 3},
       colors = {{0.20, 0.66, 0.78}, {0.55, 0.40, 0.85}, {0.30, 0.72, 0.62}}},
   }},
@@ -94,6 +120,7 @@ local function checkBiome(spec, name)
     assert(entry.weight == nil or (type(entry.weight) == "number" and entry.weight > 0), where .. " weight must be above 0")
     assert(type(entry.spacing) == "number" and entry.spacing > 0, where .. " needs a spacing above 0")
     assert(entry.options == nil or type(entry.options) == "table", where .. " options must be a table")
+    assert(entry.understory == nil or type(entry.understory) == "boolean", where .. " understory must be boolean")
     if entry.colors ~= nil then
       assert(type(entry.colors) == "table" and #entry.colors > 0, where .. " colors must be a list of colours")
       for _, color in ipairs(entry.colors) do
@@ -163,7 +190,9 @@ function Scatter.new(options)
   -- Placed points in a grid of cells as wide as the most room anything needs, so only the
   -- neighbouring cells need checking.
   local cellSize, cells, placed = largest, {}, {}
-  local function fits(px, py, room)
+  -- Understory plants keep their own room from each other, but may grow well inside the room of
+  -- larger things: grass under a tree, ferns beside a log.
+  local function fits(px, py, room, under)
     if px < x or px > x + width or py < y or py > y + height then return false end
     if mask and not mask(px, py) then return false end
     for _, zone in ipairs(avoid) do
@@ -175,6 +204,11 @@ function Scatter.new(options)
       for gy = cy - 1, cy + 1 do
         for _, other in ipairs(cells[gx .. ":" .. gy] or {}) do
           local dx, dy, reach = px - other.x, py - other.y, (room + other.room) * 0.5
+          if under and not other.under then
+            reach = room * 0.5 + other.room * 0.18
+          elseif other.under and not under then
+            reach = room * 0.18 + other.room * 0.5
+          end
           if dx * dx + dy * dy < reach * reach then return false end
         end
       end
@@ -182,7 +216,7 @@ function Scatter.new(options)
     return true
   end
   local function place(entry, px, py, scale, room)
-    local point = {x = px, y = py, room = room, entry = entry, scale = scale}
+    local point = {x = px, y = py, room = room, entry = entry, scale = scale, under = entry.understory}
     local key = math.floor(px / cellSize) .. ":" .. math.floor(py / cellSize)
     cells[key] = cells[key] or {}
     table.insert(cells[key], point)
@@ -197,7 +231,7 @@ function Scatter.new(options)
     for _ = 1, attempts do
       local scale = random(low, high)
       local px, py = random(x, x + width), random(y, y + height)
-      if fits(px, py, room * scale) then
+      if fits(px, py, room * scale, entry.understory) then
         place(entry, px, py, scale, room * scale)
         if entry.clump then
           local count = math.floor(random(entry.clump[1], entry.clump[2] + 0.999))
@@ -209,7 +243,7 @@ function Scatter.new(options)
               local mx = px + math.cos(angle) * distance
               local my = py + math.sin(angle) * distance * (view == "side" and 0.35 or 1)
               local memberScale = random(low, high)
-              if fits(mx, my, room * memberScale * 0.6) then
+              if fits(mx, my, room * memberScale * 0.6, entry.understory) then
                 place(entry, mx, my, memberScale, room * memberScale * 0.6)
                 break
               end

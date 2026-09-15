@@ -7,6 +7,8 @@ local Theme = require("polytrees.theme")
 local Nature = {}
 Nature.__index = Nature
 
+local swaying
+
 local tau = math.pi * 2
 
 local defaults = {
@@ -31,6 +33,39 @@ local defaults = {
     crystals=4, scale=1, style="mixed", baseVisible=true, baseHeight=0.19,
     shadow=true, baseColor={0.29,0.31,0.31,1},
   },
+  grass = {
+    seed=1, name="Grass", color={0.36,0.60,0.20,1}, width=34, height=30, blades=9,
+    scale=1, shadow=true, windFlex=1,
+  },
+  fern = {
+    seed=1, name="Fern", color={0.26,0.52,0.20,1}, width=64, height=42, fronds=7,
+    scale=1, shadow=true, windFlex=1,
+  },
+  mushroom = {
+    seed=1, name="Mushroom", color={0.78,0.22,0.18,1}, stemColor={0.93,0.89,0.80,1},
+    spotColor={0.98,0.96,0.90,1}, width=24, height=26, caps=1, style="round", spots=true,
+    scale=1, shadow=true,
+  },
+  log = {
+    seed=1, name="Log", color={0.40,0.28,0.18,1}, woodColor={0.80,0.64,0.44,1},
+    mossColor={0.34,0.52,0.20,1}, width=90, height=24, moss=0.3, style="log", scale=1, shadow=true,
+  },
+  cactus = {
+    seed=1, name="Cactus", color={0.32,0.56,0.34,1}, flowerColor={0.96,0.42,0.58,1}, width=18,
+    height=72, arms=2, style="saguaro", bloom=true, scale=1, shadow=true,
+  },
+  groundcover = {
+    seed=1, name="Ground cover", color={0.34,0.56,0.22,1}, width=70, height=16, count=12,
+    style="clover", palette=false, scale=1, shadow=false,
+  },
+}
+
+-- The styles each kind accepts, for kinds whose builders branch on style.
+local styleNames = {
+  mushroom={"round","flat","cone"},
+  log={"log","stump"},
+  cactus={"saguaro","barrel","prickly"},
+  groundcover={"clover","moss","pebbles","leaves"},
 }
 
 local function mix(a,b,t) return a+(b-a)*t end
@@ -61,7 +96,7 @@ local function normalize(kind, input)
   end
   -- A theme's colours come first, so explicit options still win.
   if input.theme~=nil then
-    for key,value in pairs(Theme.natureOptions(kind,Theme.new(input.theme),input.seed or base.seed)) do
+    for key,value in pairs(Theme.natureOptions(kind,Theme.new(input.theme),input.seed or base.seed,input.style)) do
       result[key]=value
     end
   end
@@ -70,6 +105,11 @@ local function normalize(kind, input)
     result[key]=value
   end
   result.detail=Detail.resolve(input.detail)
+  -- A stump is short and round, so it has its own size unless one is given.
+  if kind=="log" and result.style=="stump" then
+    if input.width==nil then result.width=40 end
+    if input.height==nil then result.height=30 end
+  end
   for key,value in pairs(result) do
     if key:find("Color$") or key=="color" then result[key]=copyColor(value,key) end
   end
@@ -93,6 +133,10 @@ local function normalize(kind, input)
       or result.style=="star" or result.style=="lotus" or result.style=="tulip"
       or result.style=="spike" or result.style=="puff",
       "flower style must be mixed, daisy, star, lotus, tulip, spike, or puff")
+  elseif result.style and styleNames[kind] then
+    local known=false
+    for _,name in ipairs(styleNames[kind]) do known=known or name==result.style end
+    assert(known,kind.." style must be "..table.concat(styleNames[kind],", "))
   end
   for _,key in ipairs({"width","height","scale","stemWidth","leafSize"}) do
     if result[key] then assert(type(result[key])=="number" and result[key]>0,
@@ -115,6 +159,13 @@ local function normalize(kind, input)
       and result.baseHeight<=1, "baseHeight must be between 0 and 1")
   end
   if result.shadow~=nil then assert(type(result.shadow)=="boolean","shadow must be boolean") end
+  for _,key in ipairs({"spots","bloom"}) do
+    if result[key]~=nil then assert(type(result[key])=="boolean",key.." must be boolean") end
+  end
+  if result.arms then assert(type(result.arms)=="number" and result.arms>=0,"arms must be zero or greater") end
+  if result.moss then
+    assert(type(result.moss)=="number" and result.moss>=0 and result.moss<=1,"moss must be between 0 and 1")
+  end
   result.view=result.view or "side"
   assert(result.view=="side" or result.view=="top", "view must be side or top")
   if result.baseVisible~=nil then
@@ -122,7 +173,7 @@ local function normalize(kind, input)
   end
   assert(result.leaves==nil or (type(result.leaves)=="number" and result.leaves>=0),
     "leaves must be zero or greater")
-  for _,key in ipairs({"lobes","sectors","petals","flowers","crystals","pieces"}) do
+  for _,key in ipairs({"lobes","sectors","petals","flowers","crystals","pieces","blades","fronds","caps","count"}) do
     if result[key] then assert(type(result[key])=="number" and result[key]>=1,
       key.." must be at least 1") end
   end
@@ -958,9 +1009,604 @@ local function makeTopMineral(rng,o,item)
   item.selectY,item.selectRadius=0,size*0.5
 end
 
-local topBuilders={bush=makeTopBush,flower=makeTopFlower,rock=makeTopRock,mineral=makeTopMineral}
+-- Undergrowth: grass, ferns, mushrooms, logs and stumps, cacti and ground cover, each from the side
+-- and from above.
+local unpack=table.unpack or unpack
 
-local builders={bush=makeBush,flower=makeFlower,rock=makeRock,mineral=makeMineral}
+-- A lit oval fanned from its middle, each wedge toned by how it faces the light from the upper
+-- left. `rotation` turns it; from above, `middle` and `rim` are its heights.
+local function oval(list,color,cx,cy,rx,ry,rotation,count,strength,middle,rim)
+  local c,s=math.cos(rotation),math.sin(rotation)
+  local points={}
+  for index=1,count do
+    local a=(index-1)/count*tau
+    local ex,ey=math.cos(a)*rx,math.sin(a)*ry
+    points[index]={cx+ex*c-ey*s,cy+ex*s+ey*c}
+  end
+  for index=1,count do
+    local p,q=points[index],points[index%count+1]
+    local facing=math.atan2((p[2]+q[2])*0.5-cy,(p[1]+q[1])*0.5-cx)
+    facet(list,shade(color,strength*math.cos(facing+2.36)),cx,cy,p[1],p[2],q[1],q[2])
+    if middle then list[#list].heights={middle,rim,rim} end
+  end
+end
+
+-- A five-petalled flower facing the viewer, for cacti.
+local function smallBloom(list,rng,color,x,y,r,height)
+  for petal=1,5 do
+    local a=(petal-1)/5*tau-math.pi*0.5
+    facet(list,shade(color,range(rng,-0.1,0.16)),x,y,x+math.cos(a-0.6)*r*0.55,y+math.sin(a-0.6)*r*0.55,
+      x+math.cos(a)*r,y+math.sin(a)*r,x+math.cos(a+0.6)*r*0.55,y+math.sin(a+0.6)*r*0.55)
+    if height then list[#list].heights={height,height,height,height} end
+  end
+end
+
+-- An upright ribbed column from `bottom` up to `top`, lit on its left, with a round top.
+local function column(list,color,x0,x1,bottom,top)
+  local w=x1-x0
+  for _,rib in ipairs({{0,0.34,0.16},{0.34,0.66,0.02},{0.66,1,-0.18}}) do
+    facet(list,shade(color,rib[3]),x0+w*rib[1],bottom,x0+w*rib[2],bottom,x0+w*rib[2],top,x0+w*rib[1],top)
+  end
+  local cx=(x0+x1)*0.5
+  local points={}
+  for k=0,6 do
+    local a=math.pi+k/6*math.pi
+    points[#points+1]={cx+math.cos(a)*w*0.5,top+math.sin(a)*w*0.5}
+  end
+  for k=1,6 do
+    facet(list,shade(color,0.2-0.36*(k-0.5)/6),cx,top,points[k][1],points[k][2],points[k+1][1],points[k+1][2])
+  end
+end
+
+-- A ribbed disc seen from above, `height` high in the middle.
+local function ribbedDisc(list,color,cx,cy,radius,height,ribs)
+  local count=ribs*2
+  local points={}
+  for k=1,count do
+    local a=(k-1)/count*tau
+    local r=radius*(k%2==1 and 1 or 0.84)
+    points[k]={cx+math.cos(a)*r,cy+math.sin(a)*r}
+  end
+  for k=1,count do
+    local p,q=points[k],points[k%count+1]
+    local facing=math.atan2((p[2]+q[2])*0.5-cy,(p[1]+q[1])*0.5-cx)
+    facet(list,shade(color,0.2*math.cos(facing+2.36)+(k%2==0 and -0.05 or 0.05)),cx,cy,p[1],p[2],q[1],q[2])
+    list[#list].heights={height,height*0.88,height*0.88}
+  end
+end
+
+local function makeGrass(rng,o,item)
+  local plant={facets={},height=o.height,phase=range(rng,0,tau),flex=o.windFlex}
+  local count=scaled(o.blades,3)
+  local blades={}
+  for index=1,count do
+    blades[index]={t=count==1 and 0.5 or (index-1)/(count-1),depth=rng:random()}
+  end
+  -- Blades further back are drawn first, and darker.
+  table.sort(blades,function(a,b) return a.depth<b.depth end)
+  for _,blade in ipairs(blades) do
+    local t=blade.t
+    local baseX=(t-0.5)*o.width*0.6+range(rng,-o.width*0.05,o.width*0.05)
+    local height=o.height*range(rng,0.55,1)*(0.72+0.28*math.sin(t*math.pi))
+    local lean=(t-0.5)*o.width*0.55+range(rng,-o.width*0.1,o.width*0.1)
+    local w=math.max(1,o.width*0.04)*range(rng,0.8,1.25)
+    local midX,midY=baseX+lean*0.3,-height*0.55
+    local tone=range(rng,-0.1,0.1)-(1-blade.depth)*0.12
+    facet(plant.facets,shade(o.color,tone),baseX-w,0,baseX+w,0,midX+w*0.7,midY,midX-w*0.7,midY)
+    facet(plant.facets,shade(o.color,tone+0.16),midX-w*0.7,midY,midX+w*0.7,midY,baseX+lean,-height)
+  end
+  item.flexible[#item.flexible+1]=plant
+  item.shadowWidth=o.width*0.42
+  item.selectY=-o.height*0.5
+  item.selectRadius=math.max(o.width,o.height)*0.6
+end
+
+-- Grass from above: blades radiating from the tuft, rising and arching back down to their tips.
+local function makeTopGrass(rng,o,item)
+  local count=scaled(o.blades,3)
+  local blades={}
+  for index=1,count do
+    blades[index]={angle=(index-1)/count*tau+range(rng,-0.3,0.3),length=math.max(o.width,o.height)*0.6*range(rng,0.5,1),
+      height=o.height*range(rng,0.55,1)}
+  end
+  table.sort(blades,function(a,b) return a.height<b.height end)
+  for _,blade in ipairs(blades) do
+    local c,s=math.cos(blade.angle),math.sin(blade.angle)
+    local px,py=-s,c
+    local w=math.max(1,o.width*0.045)
+    local bx,by=c*o.width*0.06,s*o.width*0.06
+    local mx,my=c*blade.length*0.5,s*blade.length*0.5
+    local h=blade.height
+    facet(item.static,shade(o.color,range(rng,-0.12,0.14)),bx+px*w,by+py*w,mx+px*w*0.8,my+py*w*0.8,
+      c*blade.length,s*blade.length,mx-px*w*0.8,my-py*w*0.8,bx-px*w,by-py*w)
+    item.static[#item.static].heights={h*0.2,h*0.9,h*0.6,h*0.9,h*0.2}
+  end
+  item.shadowWidth=o.width*0.4
+  item.selectY,item.selectRadius=0,o.width*0.55
+end
+
+-- A point along a fern frond from the side: `s` runs from the root (0) to the tip (1).
+local function frondPoint(angle,length,droop,spread,s)
+  local x=math.sin(angle)*length*s*spread
+  local y=-math.cos(angle)*length*s+droop*length*s*s
+  return x,math.min(y,-0.5)
+end
+
+local function makeFern(rng,o,item)
+  local plant={facets={},height=o.height,phase=range(rng,0,tau),flex=o.windFlex}
+  local count=scaled(o.fronds,3)
+  local fronds={}
+  for index=1,count do
+    local t=count==1 and 0.5 or (index-1)/(count-1)
+    fronds[index]={angle=(t-0.5)*2.5+range(rng,-0.12,0.12)}
+  end
+  -- Outer fronds first, so the upright ones in the middle stand in front.
+  table.sort(fronds,function(a,b) return math.abs(a.angle)>math.abs(b.angle) end)
+  local spread=o.width/(o.height*1.6)
+  local leaflets=scaled(7,3)
+  for _,frond in ipairs(fronds) do
+    local length=o.height*range(rng,0.9,1.15)*(0.75+0.25*math.cos(frond.angle))
+    local droop=0.25+math.abs(frond.angle)*0.35
+    local tone=-math.abs(frond.angle)*0.08
+    local sx,sy=frondPoint(frond.angle,length,droop,spread,0.1)
+    facet(plant.facets,shade(o.color,-0.3),-1,0,1,0,sx+0.6,sy,sx-0.6,sy)
+    for k=1,leaflets do
+      local s0,s1=0.1+(k-1)/leaflets*0.9,0.1+k/leaflets*0.9
+      local x0,y0=frondPoint(frond.angle,length,droop,spread,s0)
+      local x1,y1=frondPoint(frond.angle,length,droop,spread,s1)
+      local dx,dy=x1-x0,y1-y0
+      local d=math.max(0.001,math.sqrt(dx*dx+dy*dy))
+      local px,py=-dy/d,dx/d
+      local size=length*0.2*(1-s0*0.7)
+      local mx,my=(x0+x1)*0.5+dx*0.3,(y0+y1)*0.5+dy*0.3
+      for _,side in ipairs({1,-1}) do
+        local upper=py*side<0
+        facet(plant.facets,shade(o.color,tone+(upper and 0.12 or -0.1)+range(rng,-0.04,0.04)),
+          x0,y0,mx+px*size*side,my+py*size*side,x1,y1)
+      end
+    end
+  end
+  item.flexible[#item.flexible+1]=plant
+  item.shadowWidth=o.width*0.42
+  item.selectY=-o.height*0.45
+  item.selectRadius=math.max(o.width,o.height)*0.6
+end
+
+-- A fern from above: fronds curving out from the crown, highest part way along and drooping to
+-- their tips.
+local function makeTopFern(rng,o,item)
+  local count=scaled(o.fronds,3)
+  local leaflets=scaled(7,3)
+  local turn=range(rng,0,tau)
+  for index=1,count do
+    local angle=turn+(index-1)/count*tau+range(rng,-0.2,0.2)
+    local length=o.width*0.5*range(rng,0.75,1)
+    local bend=range(rng,-0.25,0.25)
+    local c,s=math.cos(angle),math.sin(angle)
+    local function at(t)
+      local along,across=length*t,length*bend*t*t
+      return c*along-s*across,s*along+c*across,o.height*math.min(1,3.2*t*(1-t)+0.15)
+    end
+    for k=1,leaflets do
+      local t0,t1=0.08+(k-1)/leaflets*0.92,0.08+k/leaflets*0.92
+      local x0,y0,h0=at(t0)
+      local x1,y1,h1=at(t1)
+      local dx,dy=x1-x0,y1-y0
+      local d=math.max(0.001,math.sqrt(dx*dx+dy*dy))
+      local px,py=-dy/d,dx/d
+      local size=length*0.2*(1-t0*0.7)
+      local mx,my=(x0+x1)*0.5+dx*0.3,(y0+y1)*0.5+dy*0.3
+      for _,side in ipairs({1,-1}) do
+        facet(item.static,shade(o.color,side*0.1+range(rng,-0.05,0.05)),x0,y0,mx+px*size*side,my+py*size*side,x1,y1)
+        item.static[#item.static].heights={h0,(h0+h1)*0.42,h1}
+      end
+    end
+  end
+  item.shadowWidth=o.width*0.4
+  item.selectY,item.selectRadius=0,o.width*0.55
+end
+
+-- A mushroom cap's outline from the left rim over the top to the right rim.
+local function capPoints(style,x,y,w,h,count)
+  local points={}
+  for k=0,count do
+    local t=k/count
+    local lift
+    if style=="cone" then lift=(1-math.abs(t*2-1))^1.1
+    elseif style=="flat" then lift=math.sin(t*math.pi)^0.35
+    else lift=math.sin(t*math.pi)^0.8 end
+    points[#points+1]={x+(t-0.5)*w,y-lift*h}
+  end
+  return points
+end
+
+local function capHeight(style,w)
+  return w*(style=="flat" and 0.28 or style=="cone" and 0.7 or 0.5)
+end
+
+local function makeMushroom(rng,o,item)
+  local count=math.max(1,math.min(o.caps,5))
+  local caps={}
+  for index=1,count do
+    local size=index==1 and 1 or range(rng,0.45,0.75)
+    local side=index%2==0 and 1 or -1
+    caps[index]={size=size,x=index==1 and 0 or side*o.width*range(rng,0.45,0.8)*(0.6+index*0.15),
+      height=o.height*size*range(rng,0.9,1.1),lean=range(rng,-0.12,0.12)}
+  end
+  -- Smaller caps behind the big one.
+  table.sort(caps,function(a,b) return a.size<b.size end)
+  local segments=scaled(8,4)
+  for _,cap in ipairs(caps) do
+    local w=o.width*cap.size
+    local capH=capHeight(o.style,w)
+    local rimY=-(cap.height-capH*0.5)
+    local sw=w*0.14
+    local topX=cap.x+cap.lean*cap.height
+    facet(item.static,shade(o.stemColor,0.1),cap.x-sw*1.15,0,cap.x,0,topX,rimY,topX-sw*0.8,rimY)
+    facet(item.static,shade(o.stemColor,-0.14),cap.x,0,cap.x+sw*1.15,0,topX+sw*0.8,rimY,topX,rimY)
+    -- The gills under the rim.
+    facet(item.static,shade(o.stemColor,-0.32),topX-w*0.5,rimY,topX+w*0.5,rimY,topX+w*0.22,rimY+capH*0.16,
+      topX-w*0.22,rimY+capH*0.16)
+    local arc=capPoints(o.style,topX,rimY,w,capH,segments)
+    local cx,cy=topX,rimY-capH*0.2
+    facet(item.static,shade(o.color,-0.18),arc[1][1],arc[1][2],arc[#arc][1],arc[#arc][2],cx,cy)
+    for k=1,#arc-1 do
+      local t=(k-0.5)/(#arc-1)
+      facet(item.static,shade(o.color,0.22-0.42*t+range(rng,-0.04,0.04)),cx,cy,arc[k][1],arc[k][2],
+        arc[k+1][1],arc[k+1][2])
+    end
+    if o.spots then
+      for _=1,scaled(3,1) do
+        local k=math.max(1,math.min(#arc,math.floor(range(rng,0.2,0.8)*(#arc-1)+1.5)))
+        local sx,sy=cx+(arc[k][1]-cx)*0.6,cy+(arc[k][2]-cy)*0.6
+        local r=w*range(rng,0.05,0.08)
+        facet(item.static,shade(o.spotColor,0.05),sx,sy-r,sx-r,sy,sx,sy+r*0.8,sx+r,sy)
+      end
+    end
+  end
+  item.shadowWidth=o.width*(count>1 and 0.75 or 0.5)
+  item.selectY=-o.height*0.5
+  item.selectRadius=math.max(o.width,o.height)*0.7
+end
+
+local function makeTopMushroom(rng,o,item)
+  local count=math.max(1,math.min(o.caps,5))
+  local caps={}
+  for index=1,count do
+    local angle=index*2.4+range(rng,-0.3,0.3)
+    local distance=index==1 and 0 or o.width*range(rng,0.5,0.8)
+    caps[index]={size=index==1 and 1 or range(rng,0.45,0.75),x=math.cos(angle)*distance,y=math.sin(angle)*distance}
+  end
+  table.sort(caps,function(a,b) return a.size<b.size end)
+  for _,cap in ipairs(caps) do
+    local w=o.width*cap.size
+    local capH=capHeight(o.style,w)
+    local base=o.height*cap.size-capH
+    appendTranslatedFacets(item.static,makeLobe(rng,w,w,8,o.color,{base=base,thickness=capH}),cap.x,cap.y)
+    -- A pale crown where the cap is highest, so it reads as a cap rather than a stone.
+    oval(item.static,shade(o.color,0.28),cap.x-w*0.06,cap.y-w*0.06,w*0.2,w*0.2,0,6,0.08,base+capH+0.5,base+capH+0.5)
+    if o.spots then
+      for _=1,scaled(4,1) do
+        local a,d=range(rng,0,tau),w*range(rng,0.08,0.32)
+        local sx,sy=cap.x+math.cos(a)*d,cap.y+math.sin(a)*d
+        local r=w*range(rng,0.05,0.08)
+        local top=base+capH
+        facet(item.static,shade(o.spotColor,0.05),sx,sy-r,sx-r,sy,sx,sy+r,sx+r,sy)
+        item.static[#item.static].heights={top,top,top,top}
+      end
+    end
+  end
+  local size=recenter(item)
+  item.shadowWidth=size*0.4
+  item.selectY,item.selectRadius=0,size*0.55
+end
+
+local function makeStump(rng,o,item)
+  local w,h=o.width,o.height
+  local ry=w*0.16
+  -- Roots flaring into the ground.
+  for _,side in ipairs({-1,1}) do
+    facet(item.static,shade(o.color,side<0 and 0.02 or -0.22),side*w*0.5,0,side*w*0.5,-h*0.35,side*w*0.78,0)
+  end
+  for _,band in ipairs({{-0.5,-0.18,0.14},{-0.18,0.18,-0.02},{0.18,0.5,-0.2}}) do
+    facet(item.static,shade(o.color,band[3]+range(rng,-0.04,0.04)),band[1]*w,0,band[2]*w,0,
+      band[2]*w,-h+range(rng,-h*0.04,h*0.04),band[1]*w,-h+range(rng,-h*0.04,h*0.04))
+  end
+  -- The cut top: bark rim, then the rings of the wood.
+  for ring,share in ipairs({1,0.8,0.52,0.24}) do
+    local points={}
+    for k=1,12 do
+      local a=(k-1)/12*tau
+      points[#points+1]=math.cos(a)*w*0.5*share
+      points[#points+1]=-h+math.sin(a)*ry*share
+    end
+    local color=ring==1 and shade(o.color,0.08) or shade(o.woodColor,({0,0.08,-0.06,-0.16})[ring])
+    facet(item.static,color,unpack(points))
+  end
+  item.shadowWidth=w*0.6
+  item.selectY=-h*0.5
+  item.selectRadius=math.max(w,h)*0.7
+end
+
+local function makeLog(rng,o,item)
+  if o.style=="stump" then return makeStump(rng,o,item) end
+  local length,r=o.width,o.height*0.5
+  local segments=scaled(5,2)
+  local left,right=-length*0.5+r*0.45,length*0.5-r*0.45
+  -- Three bands along the log, lit on top, with a bumpy line of bark between segments.
+  local levels={}
+  for i=0,segments do
+    local jitter=(i>0 and i<segments) and range(rng,-r*0.08,r*0.08) or 0
+    levels[i]={-2*r+jitter,-1.3*r+jitter*0.5,-0.6*r+jitter*0.3,0}
+  end
+  local tones={0.16,0,-0.2}
+  for i=0,segments-1 do
+    local x0,x1=mix(left,right,i/segments),mix(left,right,(i+1)/segments)
+    for band=1,3 do
+      facet(item.static,shade(o.color,tones[band]+range(rng,-0.05,0.05)),
+        x0,levels[i][band],x1,levels[i+1][band],x1,levels[i+1][band+1],x0,levels[i][band+1])
+    end
+  end
+  -- The far end, rounded bark; the near end, cut wood with its rings.
+  local cap={}
+  for k=0,6 do
+    local a=-math.pi*0.5+k/6*math.pi
+    cap[#cap+1]=left-math.cos(a)*r*0.45
+    cap[#cap+1]=-r+math.sin(a)*r
+  end
+  facet(item.static,shade(o.color,-0.08),unpack(cap))
+  for ring,share in ipairs({1,0.62,0.28}) do
+    local points={}
+    for k=1,10 do
+      local a=(k-1)/10*tau
+      points[#points+1]=right+math.cos(a)*r*0.45*share
+      points[#points+1]=-r+math.sin(a)*r*share
+    end
+    facet(item.static,shade(o.woodColor,({0.06,-0.1,-0.22})[ring]),unpack(points))
+  end
+  for _=1,math.floor(o.moss*segments*2+0.5) do
+    local x,a=range(rng,left,right-r*0.5),range(rng,length*0.05,length*0.12)
+    local y=-2*r
+    facet(item.static,shade(o.mossColor,range(rng,0,0.14)),x-a,y+r*0.12,x-a*0.35,y-r*0.2,x+a*0.4,y-r*0.16,x+a,y+r*0.12)
+  end
+  item.shadowWidth=length*0.5
+  item.selectY=-r
+  item.selectRadius=length*0.55
+end
+
+local function rotatePoints(points,angle)
+  local c,s=math.cos(angle),math.sin(angle)
+  for k=1,#points-1,2 do
+    local x,y=points[k],points[k+1]
+    points[k],points[k+1]=x*c-y*s,x*s+y*c
+  end
+end
+
+local function makeTopLog(rng,o,item)
+  local from=#item.static+1
+  if o.style=="stump" then
+    local w,h=o.width,o.height
+    for index=1,4 do
+      local a=index/4*tau+range(rng,-0.4,0.4)
+      local c,s=math.cos(a),math.sin(a)
+      facet(item.static,shade(o.color,-0.12),-s*w*0.14,c*w*0.14,s*w*0.14,-c*w*0.14,c*w*0.78,s*w*0.78)
+      item.static[#item.static].heights={h*0.3,h*0.3,0}
+    end
+    for ring,share in ipairs({1,0.8,0.52,0.24}) do
+      local color=ring==1 and shade(o.color,0.04) or shade(o.woodColor,({0,0.06,-0.08,-0.18})[ring])
+      oval(item.static,color,0,0,w*0.5*share,w*0.5*share,0,12,ring==1 and 0.12 or 0.04,h,h)
+    end
+  else
+    -- Lying on the ground: rounded bark along the top, lit on one side, with an end of cut wood.
+    local length,r=o.width,o.height*0.5
+    local segments=scaled(5,2)
+    local left,right=-length*0.5,length*0.5
+    for i=0,segments-1 do
+      local x0,x1=mix(left,right,i/segments),mix(left,right,(i+1)/segments)
+      local tone=range(rng,-0.05,0.05)
+      facet(item.static,shade(o.color,0.12+tone),x0,-r,x1,-r,x1,0,x0,0)
+      item.static[#item.static].heights={r*0.6,r*0.6,r*2,r*2}
+      facet(item.static,shade(o.color,-0.16+tone),x0,0,x1,0,x1,r,x0,r)
+      item.static[#item.static].heights={r*2,r*2,r*0.6,r*0.6}
+    end
+    facet(item.static,shade(o.woodColor,0.04),right,-r,right+r*0.3,-r*0.5,right+r*0.36,r*0.5,right,r)
+    item.static[#item.static].heights={r,r,r,r}
+    facet(item.static,shade(o.color,-0.1),left,r,left-r*0.3,r*0.5,left-r*0.36,-r*0.5,left,-r)
+    item.static[#item.static].heights={r,r,r,r}
+    for _=1,math.floor(o.moss*segments*2+0.5) do
+      local x,a=range(rng,left+r,right-r),range(rng,length*0.05,length*0.1)
+      facet(item.static,shade(o.mossColor,range(rng,0,0.14)),x-a,-r*0.1,x,-r*0.55,x+a,-r*0.05,x,r*0.3)
+      item.static[#item.static].heights={r*2,r*2,r*2,r*2}
+    end
+    local angle=range(rng,-0.6,0.6)
+    for index=from,#item.static do rotatePoints(item.static[index].points,angle) end
+  end
+  item.shadowWidth=o.width*0.45
+  item.selectY,item.selectRadius=0,o.width*0.6
+end
+
+local function makeCactus(rng,o,item)
+  local tw,h=o.width,o.height
+  if o.style=="barrel" then
+    -- A squat ribbed barrel: ribs narrow towards its sides, as on a cylinder, and it is highest in
+    -- the middle.
+    local w,bh=tw*2,h*0.45
+    local ribs=scaled(7,4)
+    local function edge(t) return math.cos(math.pi*(1-t))*w*0.5 end
+    local function top(t) return -bh*(0.55+0.45*math.sin(t*math.pi)) end
+    for k=1,ribs do
+      local t0,t1=(k-1)/ribs,k/ribs
+      local tone=0.18-0.36*(t0+t1)*0.5+(k%2==0 and -0.06 or 0.04)
+      facet(item.static,shade(o.color,tone),edge(t0),0,edge(t1),0,edge(t1),top(t1),edge(t0),top(t0))
+    end
+    if o.bloom then
+      for k=1,3 do smallBloom(item.static,rng,o.flowerColor,(k-2)*w*0.18,-bh*(k==2 and 1.02 or 0.95),w*0.09) end
+    end
+    item.shadowWidth=w*0.55
+    item.selectY=-bh*0.5
+    item.selectRadius=w*0.6
+    return
+  end
+  if o.style=="prickly" then
+    -- Prickly pear: flat oval pads, each growing from the top edge of one below.
+    local pw,ph=tw*1.5,tw*1.9
+    local pads={{x=0,y=-ph*0.5,rot=0,size=1}}
+    for index=2,math.max(1,math.min(1+o.arms*2,6)) do
+      local parent=pads[math.floor(index/2)]
+      local side=index%2==0 and -1 or 1
+      local size=parent.size*range(rng,0.72,0.88)
+      local rot=parent.rot+side*range(rng,0.35,0.7)
+      local reach=ph*parent.size*0.5
+      local ax,ay=parent.x+math.sin(parent.rot+side*0.5)*reach,parent.y-math.cos(parent.rot+side*0.5)*reach
+      pads[index]={x=ax+math.sin(rot)*ph*size*0.45,y=ay-math.cos(rot)*ph*size*0.45,rot=rot,size=size}
+    end
+    for _,pad in ipairs(pads) do
+      oval(item.static,o.color,pad.x,pad.y,pw*0.5*pad.size,ph*0.5*pad.size,pad.rot,scaled(10,6),0.2)
+    end
+    if o.bloom then
+      for index=2,#pads do
+        local pad=pads[index]
+        smallBloom(item.static,rng,o.flowerColor,pad.x+math.sin(pad.rot)*ph*pad.size*0.5,
+          pad.y-math.cos(pad.rot)*ph*pad.size*0.5,pw*0.16)
+      end
+    end
+    item.shadowWidth=pw*0.9
+    item.selectY=-ph
+    item.selectRadius=ph*1.1
+    return
+  end
+  -- Saguaro: a ribbed trunk with arms that bend up from its sides.
+  local arms={}
+  for index=1,math.max(0,math.min(o.arms,3)) do
+    local side=index%2==1 and 1 or -1
+    if index==3 then side=rng:random()<0.5 and -1 or 1 end
+    arms[index]={side=side,y=h*range(rng,0.32,0.58),reach=tw*range(rng,0.9,1.3),top=h*range(rng,0.62,0.85),
+      width=tw*0.72}
+  end
+  for _,arm in ipairs(arms) do
+    local innerX,outerX=arm.side*tw*0.4,arm.side*(tw*0.5+arm.reach)
+    local x0,x1=math.min(innerX,outerX),math.max(innerX,outerX)
+    local bottom=-arm.y+arm.width*0.5
+    facet(item.static,shade(o.color,0.14),x0,bottom-arm.width,x1,bottom-arm.width,x1,bottom-arm.width*0.45,
+      x0,bottom-arm.width*0.45)
+    facet(item.static,shade(o.color,-0.14),x0,bottom-arm.width*0.45,x1,bottom-arm.width*0.45,x1,bottom,x0,bottom)
+    column(item.static,o.color,outerX-arm.width*0.5,outerX+arm.width*0.5,bottom,-arm.top)
+  end
+  column(item.static,o.color,-tw*0.5,tw*0.5,0,-h+tw*0.5)
+  if o.bloom then smallBloom(item.static,rng,o.flowerColor,range(rng,-tw*0.1,tw*0.1),-h,tw*0.32) end
+  item.shadowWidth=tw*(#arms>0 and 1.6 or 0.8)
+  item.selectY=-h*0.5
+  item.selectRadius=h*0.6
+end
+
+local function makeTopCactus(rng,o,item)
+  local tw,h=o.width,o.height
+  if o.style=="barrel" then
+    ribbedDisc(item.static,o.color,0,0,tw,h*0.45,scaled(9,5))
+    if o.bloom then
+      for k=1,4 do
+        local a=k/4*tau+range(rng,-0.3,0.3)
+        smallBloom(item.static,rng,o.flowerColor,math.cos(a)*tw*0.3,math.sin(a)*tw*0.3,tw*0.2,h*0.46)
+      end
+    end
+  elseif o.style=="prickly" then
+    for index=1,math.max(1,math.min(1+o.arms*2,6)) do
+      local a=index*2.4+range(rng,-0.3,0.3)
+      local d=index==1 and 0 or tw*range(rng,0.6,1.1)
+      local top=tw*1.9*(index==1 and 1 or 1.4)
+      oval(item.static,o.color,math.cos(a)*d,math.sin(a)*d,tw*0.75,tw*0.26,a+math.pi*0.5,scaled(8,6),0.16,top,top*0.85)
+      if o.bloom and index>1 then
+        smallBloom(item.static,rng,o.flowerColor,math.cos(a)*(d+tw*0.5),math.sin(a)*(d+tw*0.5),tw*0.24,top+1)
+      end
+    end
+  else
+    for index=1,math.max(0,math.min(o.arms,3)) do
+      local a=index*2.2+range(rng,-0.4,0.4)
+      local reach=tw*range(rng,0.9,1.3)
+      local c,s=math.cos(a),math.sin(a)
+      oval(item.static,o.color,c*(tw*0.6+reach*0.5),s*(tw*0.6+reach*0.5),reach*0.7,tw*0.42,a,8,0.12,h*0.45,h*0.4)
+      ribbedDisc(item.static,o.color,c*(tw*0.7+reach),s*(tw*0.7+reach),tw*0.52,h*range(rng,0.62,0.85),scaled(6,4))
+    end
+    ribbedDisc(item.static,o.color,0,0,tw*0.72,h,scaled(8,5))
+    if o.bloom then smallBloom(item.static,rng,o.flowerColor,0,0,tw*0.4,h+1) end
+  end
+  item.shadowWidth=tw*(o.style=="saguaro" and 1.2 or 0.9)
+  item.selectY,item.selectRadius=0,tw*1.4
+end
+
+local function coverColor(rng,o)
+  if o.palette then return o.palette[rng:random(1,#o.palette)] end
+  return shade(o.color,range(rng,-0.12,0.12))
+end
+
+-- Ground cover: many small low things spread over a patch, `width` across and, from the side,
+-- `height` deep.
+local function makeGroundCover(rng,o,item,top)
+  local count=scaled(o.count,3)
+  local spots={}
+  for index=1,count do
+    if top then
+      local a,d=range(rng,0,tau),o.width*0.5*math.sqrt(rng:random())
+      spots[index]={x=math.cos(a)*d,y=math.sin(a)*d}
+    else
+      spots[index]={x=range(rng,-o.width*0.5,o.width*0.5),y=-o.height*rng:random()}
+    end
+  end
+  table.sort(spots,function(a,b) return a.y<b.y end)
+  -- From the side everything lies flat, so it is squashed to a sliver of its size.
+  local flat=top and 1 or 0.45
+  for _,spot in ipairs(spots) do
+    local from=#item.static+1
+    local color=coverColor(rng,o)
+    local x,y=spot.x,spot.y
+    if o.style=="moss" then
+      local w=o.width*range(rng,0.14,0.26)
+      appendTranslatedFacets(item.static,makeLobe(rng,w,w*flat,6,color,top and {base=0,thickness=w*0.25} or nil),x,y)
+    elseif o.style=="pebbles" then
+      local w=o.width*range(rng,0.07,0.14)
+      local piece=makeRockPiece(rng,w,w*0.6,x,color,5,0.6,nil,top and y or nil)
+      if top then
+        for _,triangle in ipairs(piece.facets) do item.static[#item.static+1]=triangle end
+      else
+        appendTranslatedFacets(item.static,piece.facets,0,y)
+      end
+    elseif o.style=="leaves" then
+      local r=o.width*range(rng,0.04,0.07)
+      local a=range(rng,0,tau)
+      local c,s=math.cos(a),math.sin(a)
+      local function at(u,v) return x+u*c-v*s,y+(u*s+v*c)*flat end
+      local ax,ay=at(r,0)
+      local bx,by=at(0,r*0.45)
+      local cx,cy=at(-r,0)
+      local dx,dy=at(0,-r*0.45)
+      facet(item.static,shade(color,0.1),ax,ay,bx,by,cx,cy)
+      facet(item.static,shade(color,-0.1),ax,ay,cx,cy,dx,dy)
+    else
+      local r=o.width*range(rng,0.035,0.055)
+      local turn=range(rng,0,tau)
+      for leaf=1,3 do
+        local a=turn+(leaf-1)/3*tau
+        oval(item.static,color,x+math.cos(a)*r*0.9,y+math.sin(a)*r*0.9*flat,r,r*flat,0,6,0.14)
+      end
+    end
+    if top then setHeights(item.static,from,1.5) end
+  end
+  item.shadowWidth=o.width*0.45
+  item.selectY=top and 0 or -o.height*0.5
+  item.selectRadius=o.width*0.55
+end
+
+local topBuilders={
+  bush=makeTopBush, flower=makeTopFlower, rock=makeTopRock, mineral=makeTopMineral,
+  grass=makeTopGrass, fern=makeTopFern, mushroom=makeTopMushroom, log=makeTopLog, cactus=makeTopCactus,
+  groundcover=function(rng,o,item) makeGroundCover(rng,o,item,true) end,
+}
+
+local builders={
+  bush=makeBush, flower=makeFlower, rock=makeRock, mineral=makeMineral,
+  grass=makeGrass, fern=makeFern, mushroom=makeMushroom, log=makeLog, cactus=makeCactus,
+  groundcover=makeGroundCover,
+}
 
 function Nature.new(kind,options)
   local o=normalize(kind,options)
@@ -1034,6 +1680,9 @@ local function windSway(wave,rendering)
   return wave*(1-math.abs(direction))+direction*(1+0.45*wave)
 end
 
+-- Kinds that sway in the wind from above; stone, wood and cacti stay still.
+swaying={bush=true,flower=true,grass=true,fern=true}
+
 -- A flat ellipse from the side; from above, a round pool under the asset.
 local function drawShadow(width,top)
   for layer=4,1,-1 do
@@ -1067,7 +1716,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
     if self.view=="top" then
       -- Seen from above, plants sway along the wind by their height; stone stays still.
       local leanX,leanY=0,0
-      if self.kind=="bush" or self.kind=="flower" then leanX,leanY=Materials.topLean(rendering,seed) end
+      if swaying[self.kind] then leanX,leanY=Materials.topLean(rendering,seed) end
       send(material,"windMode",(leanX~=0 or leanY~=0) and 3 or 0)
       send(material,"topLean",{leanX,leanY})
       send(material,"heightSpan",self.maxHeight)

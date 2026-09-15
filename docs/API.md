@@ -257,7 +257,9 @@ PolyTrees.registerBiome("orchard", {
 })
 ```
 
-Each entry has a `kind` (`tree`, `bush`, `flower`, `rock` or `mineral`), `species` for trees,
+Each entry has a `kind` (`tree`, `bush`, `flower`, `rock`, `mineral`, `grass`, `fern`, `mushroom`,
+`log`, `cactus` or `groundcover`), `understory` (true for small plants that may grow inside larger
+things' room, like grass under a tree), `species` for trees,
 `weight` (how often it is picked, 1), `spacing` (the room it needs at scale 1), `scale` (a `{min,
 max}` range), `clump` (a `{min, max}` count gathered around each one, within `clumpSpread`, 1.6
 spacings), `colors` (a list each asset picks its colour from, unless the scene has a theme), `name`,
@@ -419,6 +421,70 @@ Crystals fan out from the middle of the cluster, and small shards break out arou
 | `crystals` | `4` | Crystal points, up to 7 |
 | `style` | `"mixed"` | `mixed`, `pointed`, `prism`, or `diamond` bodies |
 | `shadow` | `true` | Draw the soft ground shadow independently of the base |
+
+## Undergrowth
+
+Every undergrowth kind takes `seed`, `name`, `scale`, `shadow`, `detail`, `theme` and `view`, like
+the other nature assets. Grass and ferns sway in the wind (by `windFlex`); mushrooms, logs, cacti and
+ground cover stay still.
+
+### Grass options (`PolyTrees.newGrass`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `color` | green RGBA | Blade colour |
+| `width`, `height` | `34`, `30` | Size of the tuft |
+| `blades` | `9` | How many blades |
+| `windFlex` | `1` | How far the wind bends it |
+
+### Fern options (`PolyTrees.newFern`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `color` | green RGBA | Frond colour |
+| `width`, `height` | `64`, `42` | Size of the fern |
+| `fronds` | `7` | How many fronds |
+| `windFlex` | `1` | How far the wind bends it |
+
+### Mushroom options (`PolyTrees.newMushroom`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `style` | `"round"` | Cap shape: `round`, `flat` or `cone` |
+| `color`, `stemColor`, `spotColor` | red, cream, white | Cap, stem and spot colours |
+| `width`, `height` | `24`, `26` | Cap width and overall height of the biggest mushroom |
+| `caps` | `1` | How many mushrooms in the cluster, up to 5 |
+| `spots` | `true` | Pale spots on the caps |
+
+### Log options (`PolyTrees.newLog`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `style` | `"log"` | `log` (lying on the ground) or `stump` |
+| `color`, `woodColor`, `mossColor` | brown, tan, green | Bark, cut wood and moss colours |
+| `width`, `height` | `90`, `24` (stump `40`, `30`) | Length and thickness, or a stump's width and height |
+| `moss` | `0.3` | How much moss grows along a log, 0 to 1 |
+
+### Cactus options (`PolyTrees.newCactus`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `style` | `"saguaro"` | `saguaro` (a trunk with arms), `barrel` or `prickly` (prickly pear pads) |
+| `color`, `flowerColor` | green, pink | Body and flower colours |
+| `width`, `height` | `18`, `72` | Trunk width and height; barrels and pads scale from them |
+| `arms` | `2` | Saguaro arms (up to 3), or how many pads a prickly pear grows |
+| `bloom` | `true` | Flowers on top |
+
+### Ground cover options (`PolyTrees.newGroundCover`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `style` | `"clover"` | `clover`, `moss`, `pebbles` or `leaves` |
+| `color` | green RGBA | Colour, varied a little per piece |
+| `palette` | `false` | A list of colours to pick from instead, such as autumn leaves |
+| `width`, `height` | `70`, `16` | The patch's width, and from the side how deep it is |
+| `count` | `12` | How many pieces |
+| `shadow` | `false` | Ground cover lies flat, so it has no soft shadow by default |
 
 ## Color controls
 

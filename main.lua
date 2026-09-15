@@ -119,6 +119,36 @@ local function mineralPresets()
   return result
 end
 
+local function undergrowthPresets()
+  return {
+    {kind="grass",name="Meadow grass",fixedScale=1.8},
+    {kind="grass",name="Tall grass",blades=12,height=44,width=30,color={0.46,0.62,0.22,1},fixedScale=1.6},
+    {kind="grass",name="Dry grass",blades=8,color={0.72,0.64,0.34,1},fixedScale=1.8},
+    {kind="grass",name="Reeds",blades=6,height=56,width=22,color={0.40,0.52,0.24,1},fixedScale=1.5},
+    {kind="fern",name="Fern",fixedScale=1.3},
+    {kind="fern",name="Lady fern",fronds=9,width=76,height=48,color={0.34,0.58,0.22,1},fixedScale=1.2},
+    {kind="fern",name="Small fern",fronds=5,width=44,height=30,fixedScale=1.6},
+    {kind="fern",name="Dark fern",fronds=8,color={0.18,0.40,0.20,1},fixedScale=1.3},
+    {kind="mushroom",name="Fly agaric",fixedScale=1.8},
+    {kind="mushroom",name="Cluster",caps=3,color={0.66,0.46,0.28,1},spots=false,style="flat",fixedScale=1.7},
+    {kind="mushroom",name="Cone caps",caps=2,style="cone",color={0.52,0.40,0.30,1},spots=false,fixedScale=1.8},
+    {kind="mushroom",name="Violet",caps=4,color={0.52,0.34,0.66,1},fixedScale=1.6},
+    {kind="log",name="Log",fixedScale=1.3},
+    {kind="log",name="Mossy log",moss=0.8,width=110,fixedScale=1.1},
+    {kind="log",name="Stump",style="stump",fixedScale=1.5},
+    {kind="log",name="Birch stump",style="stump",color={0.85,0.83,0.77,1},moss=0,fixedScale=1.5},
+    {kind="cactus",name="Saguaro"},
+    {kind="cactus",name="Tall saguaro",arms=3,height=92,bloom=false},
+    {kind="cactus",name="Barrel",style="barrel",fixedScale=1.5},
+    {kind="cactus",name="Prickly pear",style="prickly",arms=2,fixedScale=1.3},
+    {kind="groundcover",name="Clover",style="clover",fixedScale=1.6},
+    {kind="groundcover",name="Moss",style="moss",color={0.30,0.50,0.20,1},fixedScale=1.6},
+    {kind="groundcover",name="Pebbles",style="pebbles",color={0.46,0.46,0.44,1},fixedScale=1.6},
+    {kind="groundcover",name="Fallen leaves",style="leaves",
+      palette={{0.86,0.40,0.10,1},{0.93,0.64,0.14,1},{0.70,0.20,0.12,1}},fixedScale=1.6},
+  }
+end
+
 local function speciesPresets()
   local result={}
   for _,species in ipairs(PolyTrees.species) do
@@ -167,6 +197,7 @@ local pages = {
   {name="Flowers",presets=flowerPresets()},
   {name="Rocks",presets=rockPresets()},
   {name="Minerals",presets=mineralPresets()},
+  {name="Undergrowth",presets=undergrowthPresets()},
   {name="Scenes",scenes=true,presets={}},
   {name="Seeds",presets={}},
 }
@@ -303,6 +334,8 @@ local function rebuildTrees()
       local constructors = {
         bush=PolyTrees.newBush, flower=PolyTrees.newFlower,
         rock=PolyTrees.newRock, mineral=PolyTrees.newMineral,
+        grass=PolyTrees.newGrass, fern=PolyTrees.newFern, mushroom=PolyTrees.newMushroom,
+        log=PolyTrees.newLog, cactus=PolyTrees.newCactus, groundcover=PolyTrees.newGroundCover,
       }
       trees[index] = constructors[kind](options)
     end
@@ -733,7 +766,8 @@ local function drawGallery()
     drawScenes()
     return
   end
-  local visualHeights = {tree=145,bush=66,flower=104,rock=72,mineral=104}
+  local visualHeights = {tree=145,bush=66,flower=104,rock=72,mineral=104,
+    grass=60,fern=66,mushroom=55,log=45,cactus=110,groundcover=40}
   local function fitScale(tree, box)
     if topView then
       local left, top, right, bottom = tree:bounds()

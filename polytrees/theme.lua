@@ -116,9 +116,17 @@ function Theme.treeOptions(theme, seed)
   return options
 end
 
--- The options a theme gives a bush, flower, rock or mineral for a seed.
-function Theme.natureOptions(kind, theme, seed)
+-- The options a theme gives a bush, flower, rock, mineral or undergrowth asset for a seed; `style`
+-- tells pebbles, which take stone, from other ground cover, which takes foliage.
+function Theme.natureOptions(kind, theme, seed, style)
   local options = {}
+  if kind == "grass" or kind == "fern" or kind == "cactus" then
+    options.color = pick(theme.foliage, seed, 101)
+  elseif kind == "log" then
+    options.color = theme.bark and pick({theme.bark}, seed, 102)
+  elseif kind == "groundcover" then
+    options.color = pick(style == "pebbles" and theme.stone or theme.foliage, seed, 103)
+  end
   if kind == "bush" then
     options.color = pick(theme.foliage, seed, 93)
     options.stemColor = theme.bark and pick({theme.bark}, seed, 94)
