@@ -8,6 +8,7 @@ local PolyTrees = {
   shapes = Options.shapes,
   arrangements = Options.arrangements,
   trunkStyles = Options.trunkStyles,
+  species = Options.species,
 }
 
 function PolyTrees.new(options)

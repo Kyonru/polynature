@@ -9,7 +9,9 @@ with soft shadows and plant wind animation—without image assets or dependencie
 ## Features
 
 - Trees, bushes, flowers, rocks, and mineral clusters from one renderer
-- Ten tree-canopy silhouettes and two multi-crown arrangements, filled with large
+- Eight tree species (oak, birch, maple, willow, acacia, baobab, pine, cypress) that vary
+  by seed within their kind, and branched crowns grown from a branch structure
+- Ten tree-canopy silhouettes and three multi-crown arrangements, filled with large
   Delaunay facets shaded as planes lit from the upper left
 - Classic and forked trunks with triangulated, gap-free joints
 - Reproducible geometry from numeric seeds
@@ -83,6 +85,7 @@ Controls:
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
 - `W`: toggle animated canopy wind
 - `[` / `]`: adjust wind strength
+- `V`: cycle the subject of the Seeds page, which shows one species or preset across 30 seeds
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit

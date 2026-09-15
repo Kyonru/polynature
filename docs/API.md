@@ -68,6 +68,7 @@ change. Assets drawn with `object:draw` directly keep the default lighting.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `seed` | `1` | Deterministic numeric seed |
+| `species` | `nil` | A kind of tree whose settings for the seed fill in first; see Species |
 | `name` | `"Tree"` | Consumer-facing name |
 | `color` | green RGBA | Base canopy color |
 | `shape` | `"round"` | Canopy silhouette |
@@ -82,15 +83,49 @@ change. Assets drawn with `object:draw` directly keep the default lighting.
 | `canopyLift` | `5` | Gap above nominal trunk top |
 | `lobeShape` | `nil` | Shape used by clustered crowns |
 | `shadow` | `true` | Draw the soft ground shadow |
+| `tiers` | `3` | Tier count for `tiered` crowns, 2 to 8 |
+
+Branched crowns (`arrangement = "branched"`) grow a branching structure from the trunk and put a
+clump of leaves at the end of every branch, with larger, darker clumps behind the last forks. The
+outline, the gaps and the wood showing through all come from that structure. `height` sets how
+long the first branches are and `width` how big the clumps are.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `branchDepth` | `3` | How many times the branches fork, 1 to 5 |
+| `branchSpread` | `38` | Degrees each fork spreads its branches either side |
+| `branchRatio` | `0.72` | How much shorter each fork's branches are |
+| `branchLength` | `0.42` | First branches' length, as a fraction of `height` |
+| `branchReach` | `95` | Furthest a branch may turn from upright, in degrees |
+| `forkChance` | `0.3` | Chance a fork gives three branches rather than two |
+| `trunkTaper` | `0.66` | How much the trunk narrows from bottom to top |
+| `clumpSize` | `0.5` | Clump width, as a fraction of `width` |
+| `clumpAspect` | `0.8` | Clump height over width |
+| `clumpDroop` | `0` | How far a clump hangs below its branch tip, in clump heights |
+| `clumpShape` | `"wild"` | Silhouette of each clump |
+| `palette` | `{color}` | Colours the clumps pick from |
+
+### Species
+
+`species` picks a kind of tree: `oak`, `birch`, `maple`, `willow`, `acacia`, `baobab`, `pine`, or
+`cypress`. A species ties its settings together (a short oak trunk is a thick one, a birch is
+tall, thin and pale, a willow's clumps hang in curtains) and the seed varies the tree within its
+kind, so every seed gives a different tree of the same species. Settings given explicitly win
+over the species. `PolyTrees.species` lists them.
+
+```lua
+local oak = PolyTrees.new({species = "oak", seed = 42})
+local tallOak = PolyTrees.new({species = "oak", seed = 42, trunkHeight = 70})
+```
 
 Shapes: `round`, `umbrella`, `column`, `pear`, `wild`, `broad`, `droop`,
 `conifer`, `windswept`, and `spiky`.
 
-Arrangements: `clustered` and `tiered`. Trunk styles: `classic` and `forked`.
+Arrangements: `clustered`, `tiered`, and `branched`. Trunk styles: `classic` and `forked`.
 
 Unknown options and invalid values raise errors early to catch integration
 mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
-`PolyTrees.trunkStyles` expose the supported value sets.
+`PolyTrees.trunkStyles` expose the supported value sets, and `PolyTrees.species` the species.
 
 ## Renderer options
 

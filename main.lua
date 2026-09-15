@@ -119,14 +119,58 @@ local function mineralPresets()
   return result
 end
 
+local function speciesPresets()
+  local result={}
+  for _,species in ipairs(PolyTrees.species) do
+    for variant=1,3 do
+      result[#result+1]={kind="tree",species=species,
+        name=species:gsub("^%l",string.upper).." "..variant}
+    end
+  end
+  return result
+end
+
+-- The Seeds page shows one subject across 30 seeds, where sameness that one asset at a time
+-- hides is plain to see. V cycles the subject: every species, then every overview preset.
+-- TREES_SEEDS picks the starting subject by name, for captures.
+local seedSubjects = {}
+for _,species in ipairs(PolyTrees.species) do
+  seedSubjects[#seedSubjects+1]={kind="tree",species=species,name=species:gsub("^%l",string.upper)}
+end
+for _,preset in ipairs(overview) do seedSubjects[#seedSubjects+1]=preset end
+local seedSubject=1
+for index,subject in ipairs(seedSubjects) do
+  if subject.name:lower()==(os.getenv("TREES_SEEDS") or ""):lower() then seedSubject=index end
+end
+
+local function seedPresets()
+  local result={}
+  for index=1,30 do
+    local preset={}
+    for key,value in pairs(seedSubjects[seedSubject]) do preset[key]=value end
+    preset.name="seed "..index
+    preset.fixedScale=0.9
+    result[index]=preset
+  end
+  return result
+end
+
 local pages = {
   {name="Overview",presets=overview},
   {name="Trees",presets=treePresets()},
+  {name="Species",presets=speciesPresets()},
   {name="Bushes",presets=bushPresets()},
   {name="Flowers",presets=flowerPresets()},
   {name="Rocks",presets=rockPresets()},
   {name="Minerals",presets=mineralPresets()},
+  {name="Seeds",presets={}},
 }
+local seedsPage = #pages
+local function refreshSeeds()
+  pages[seedsPage].presets = seedPresets()
+  pages[seedsPage].name = "Seeds: " .. seedSubjects[seedSubject].name
+end
+refreshSeeds()
 
 local trees = {}
 local currentPage = math.max(1,math.min(#pages,tonumber(os.getenv("TREES_PAGE")) or 1))
@@ -146,7 +190,8 @@ local pixelCanvas
 local renderer
 
 local function screenshotName()
-  return "polytrees-" .. pages[currentPage].name:lower()
+  -- Page names can hold spaces and colons ("Seeds: Oak"), which are not valid in a filename.
+  return "polytrees-" .. pages[currentPage].name:lower():gsub("[^%w]+", "-")
     .. "-" .. os.date("%Y%m%d-%H%M%S") .. ".png"
 end
 
@@ -155,7 +200,12 @@ local function rebuildTrees()
   local presets=pages[currentPage].presets
   for index, preset in ipairs(presets) do
     local kind=preset.kind or "tree"
-    if kind=="tree" then
+    if kind=="tree" and preset.species then
+      trees[index] = PolyTrees.new({
+        seed = 1709 + index * 103 + seedOffset, name = preset.name, species = preset.species,
+        scale = preset.fixedScale or 0.88 + (index % 4) * 0.035,
+      })
+    elseif kind=="tree" then
       trees[index] = PolyTrees.new({
       seed = 1709 + index * 103 + seedOffset,
       name = preset.name,
@@ -165,7 +215,7 @@ local function rebuildTrees()
       height = preset.height,
       rings = preset.rings,
       sectors = preset.sectors,
-      scale = 0.88 + (index % 4) * 0.035,
+      scale = preset.fixedScale or 0.88 + (index % 4) * 0.035,
       trunkHeight = preset.trunkHeight or 56 + index % 5 * 5,
       trunkWidth = preset.trunkWidth or 7 + index % 4,
       trunkColor = preset.trunkColor,
@@ -178,10 +228,10 @@ local function rebuildTrees()
     else
       local options = {}
       for key, value in pairs(preset) do
-        if key ~= "kind" then options[key] = value end
+        if key ~= "kind" and key ~= "fixedScale" then options[key] = value end
       end
       options.seed = 1709 + index * 103 + seedOffset
-      options.scale = kind == "flower"
+      options.scale = preset.fixedScale or kind == "flower"
         and (1.10 + (index % 3) * 0.035)
         or (0.92 + (index % 3) * 0.04)
       local constructors = {
@@ -242,7 +292,8 @@ local function calculateLayout(width, height)
   local marginX = math.max(28, width * 0.035)
   local top = 132
   local bottom = 42
-  local columns, rows = 6, 4
+  local columns = 6
+  local rows = math.max(4, math.ceil(#trees / columns))
   local cellWidth = (width - marginX * 2) / columns
   local cellHeight = (height - top - bottom) / rows
   layout = {}
@@ -314,6 +365,10 @@ function love.keypressed(key)
     renderer:setWindStrength(renderer.windStrength - 0.8)
   elseif key == "]" then
     renderer:setWindStrength(renderer.windStrength + 0.8)
+  elseif key == "v" then
+    seedSubject = seedSubject % #seedSubjects + 1
+    refreshSeeds()
+    setPage(seedsPage)
   elseif key == "," or key == "." then
     lightAngle = (lightAngle + (key == "." and 22.5 or -22.5)) % 360
     applyLight()
@@ -340,7 +395,7 @@ local function drawHeader(width)
   local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
   local wind = renderer.windEnabled
     and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
-  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  S screenshot", 36, 59)
+  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  S screenshot", 36, 59)
   love.graphics.setColor(0.12, 0.38, 0.30, 1)
   local light = string.format("LIGHT %d°  ·  HEIGHT %.1f", lightAngle, lightHeight)
   love.graphics.printf(rendererLabel .. "  ·  " .. wind .. "  ·  " .. light, 0, 31, width - 35, "right")

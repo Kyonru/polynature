@@ -297,16 +297,18 @@ local function makeCanopies(rng, options)
     }), shade(options.color, 0.07), options.seed + 101,
       options.width * 0.02, -options.height * 0.24)
   elseif options.arrangement == "tiered" then
-    for tier = 1, 3 do
+    -- Three tiers unless asked; more tiers are each shorter and span the same height.
+    local tiers = options.tiers or 3
+    for tier = 1, tiers do
       local tierStyle = copyStyle(options, {
         shape = "conifer",
-        width = options.width * (1 - (tier - 1) * 0.18),
-        height = options.height * 0.52,
+        width = options.width * (1 - (tier - 1) * 0.54 / tiers),
+        height = options.height * 1.56 / tiers,
         sectors = math.max(7, (options.sectors or 9) - 1),
         rings = 2,
       })
-      addCanopy(canopies, rng, tierStyle, shade(options.color, (tier - 2) * 0.06),
-        options.seed + tier * 43, 0, options.height * 0.30 - tier * options.height * 0.28)
+      addCanopy(canopies, rng, tierStyle, shade(options.color, (tier - (tiers + 1) / 2) * 0.06),
+        options.seed + tier * 43, 0, options.height * 0.30 - tier * options.height * 0.84 / tiers)
     end
   else
     addCanopy(canopies, rng, options, options.color, options.seed, 0, 0)
@@ -446,6 +448,81 @@ local function makeWood(rng, tree, options)
   return makeClassicWood(rng, tree, options)
 end
 
+-- Branched crowns: a branching structure grows from the trunk and a clump of leaves sits at the
+-- end of every branch, so the crown's outline, the gaps in it and the wood showing through all
+-- come from one structure. `height` sets how long the first branches are and `width` how big
+-- the clumps are. Each fork gives two branches, sometimes three, spread either side of their
+-- parent and each shorter by `branchRatio`, until `branchDepth` forks deep.
+local function growBranches(rng, tree, options)
+  local depth = options.branchDepth or 3
+  local spread = math.rad(options.branchSpread or 38)
+  local reach = math.rad(options.branchReach or 95)
+  local ratio = options.branchRatio or 0.72
+  local segments, forks, tips = {}, {}, {}
+  local function grow(x, y, angle, length, width, level)
+    local endX, endY = x + math.sin(angle) * length, y - math.cos(angle) * length
+    -- How much a limb narrows along its length; `trunkTaper` sets it for the trunk alone.
+    local taper = level == 0 and (options.trunkTaper or 0.66) or 0.66
+    segments[#segments + 1] = {x, y, endX, endY, width, width * taper}
+    if level == depth then
+      tips[#tips + 1] = {x = endX, y = endY}
+      return
+    end
+    if level == depth - 1 then forks[#forks + 1] = {x = endX, y = endY} end
+    local count = rng:random() < (options.forkChance or 0.3) and 3 or 2
+    local childLength = level == 0 and options.height * (options.branchLength or 0.42) or length * ratio
+    for index = 1, count do
+      local side = (index - 1) / (count - 1) * 2 - 1
+      local childAngle = angle + side * spread * (0.75 + rng:random() * 0.5)
+        + (rng:random() - 0.5) * spread * 0.4
+      grow(endX, endY, clamp(childAngle, -reach, reach), childLength * (0.8 + rng:random() * 0.35),
+        width * taper, level + 1)
+    end
+  end
+  -- The trunk is the first segment, leaning with the tree.
+  grow(0, 0, math.atan(tree.lean / tree.trunkHeight), tree.trunkHeight, tree.trunkWidth * 0.5, 0)
+  return segments, forks, tips
+end
+
+local function makeBranched(rng, tree, options)
+  local segments, forks, tips = growBranches(rng, tree, options)
+  local palette = options.palette or {options.color}
+  local size = options.width * (options.clumpSize or 0.5)
+  local aspect = options.clumpAspect or 0.8
+  local droop = options.clumpDroop or 0
+  local canopies = {}
+  local function clump(x, y, scale, color, salt)
+    local width = size * scale
+    local style = copyStyle(options, {
+      shape = options.clumpShape or "wild", width = width, height = width * aspect,
+      sectors = math.max(7, options.sectors - 2), rings = 2,
+    })
+    canopies[#canopies + 1] = {
+      x = x - tree.lean, y = y + width * aspect * droop - tree.canopyY,
+      triangles = makeCanopy(rng, style, color, options.seed + salt),
+    }
+  end
+  -- Behind: a larger, darker clump over each of the last forks fills the crown out.
+  for index, fork in ipairs(forks) do
+    clump(fork.x, fork.y, 1.1 + rng:random() * 0.25, shade(palette[rng:random(#palette)], -0.14), 211 + index * 17)
+  end
+  -- In front: a clump at every tip, highest first, so lower clumps overlap the ones above.
+  table.sort(tips, function(a, b) return a.y < b.y end)
+  for index, tip in ipairs(tips) do
+    clump(tip.x, tip.y, 0.8 + rng:random() * 0.4, shade(palette[rng:random(#palette)], (rng:random() - 0.5) * 0.12),
+      401 + index * 29)
+  end
+
+  local wood = {}
+  addRoots(wood, tree, 1.3)
+  for index, segment in ipairs(segments) do
+    addWoodSegment(wood, segment[1], segment[2], segment[3], segment[4], segment[5], segment[6],
+      tree.trunkColor, index % 2 == 0)
+  end
+  addWoodJoint(wood, tree.lean, -tree.trunkHeight, tree.trunkWidth * 0.36, tree.trunkColor)
+  return canopies, wood
+end
+
 function Tree.new(options)
   options = Options.normalize(options)
   local self = setmetatable({}, Tree)
@@ -460,9 +537,16 @@ function Tree.new(options)
   self.trunkHeight = options.trunkHeight or rng:random(62, 78)
   self.trunkWidth = options.trunkWidth or rng:random(8, 12)
   self.trunkColor = options.trunkColor or {0.32, 0.18, 0.09, 1}
-  -- The crown sits down over the top of the trunk rather than perched on it.
-  self.canopyY = -self.trunkHeight * 0.88 - (options.canopyLift or 5)
-  self.canopies = makeCanopies(rng, options)
+  local branched = options.arrangement == "branched"
+  if branched then
+    -- Clumps sit where the branches end; the crown space starts at the top of the trunk.
+    self.canopyY = -self.trunkHeight
+    self.canopies, self.wood = makeBranched(rng, self, options)
+  else
+    -- The crown sits down over the top of the trunk rather than perched on it.
+    self.canopyY = -self.trunkHeight * 0.88 - (options.canopyLift or 5)
+    self.canopies = makeCanopies(rng, options)
+  end
   -- The crown's vertical extent, relative to the trunk top, so wind can bend the top the most.
   local crownTop, crownBottom = math.huge, -math.huge
   for _, canopy in ipairs(self.canopies) do
@@ -474,7 +558,7 @@ function Tree.new(options)
     end
   end
   self.crownTop, self.crownBottom = crownTop, crownBottom
-  self.wood = makeWood(rng, self, options)
+  if not branched then self.wood = makeWood(rng, self, options) end
   Lighting.shape(self.wood)
   return self
 end
@@ -494,6 +578,19 @@ function Tree:relight(lx, ly, lz)
   Lighting.relight(self.wood, lx, ly, lz)
 end
 
+-- Draws a triangle offset by (dx, dy) into crown space, bent by the wind: its base, the bottom of
+-- the crown, stays put and every point above shifts sideways in proportion to its height.
+local function drawBent(points, dx, dy, lean, grid, base, span)
+  local flat = scratchPoints
+  for k = 1, 5, 2 do
+    local vx, vy = dx + points[k], dy + points[k + 1]
+    local offsetX = lean * clamp((base - vy) / span, 0, 1)
+    flat[k] = vx + (grid and math.floor(offsetX / grid + 0.5) * grid or offsetX)
+    flat[k + 1] = vy
+  end
+  love.graphics.polygon("fill", flat)
+end
+
 function Tree:draw(x, groundY, selected, fitScale, rendering)
   love.graphics.push()
   love.graphics.translate(x, groundY)
@@ -501,41 +598,42 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
 
   if self.shadow then drawSoftShadow(31) end
 
-  local trunkTopX = self.lean
-  for _, facet in ipairs(self.wood) do
-    love.graphics.setColor(facet.color)
-    love.graphics.polygon("fill", facet.points)
-  end
-
-  love.graphics.push()
-  love.graphics.translate(trunkTopX, self.canopyY)
   -- Crowns move the same way in both render modes, on the CPU rather than in the wind shader;
-  -- pixel mode only adds snapping to its grid.
+  -- pixel mode only adds snapping to its grid. The crown shears like a sheet of leaves and leans
+  -- as one piece rather than rippling.
+  local lean, grid
   if rendering and (rendering.pixelWind or rendering.windShader) then
-    -- The crown shears like a sheet of leaves: its base, where it meets the trunk, stays put,
-    -- and every point above shifts sideways in proportion to its height. The shift is the same
-    -- for the whole crown at a given height, so it leans as one piece rather than rippling.
     local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
     local phase = (self.seed % 997) / 71
     local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
-    local grid = rendering.pixelWind and (rendering.pixelGrid or 3) or nil
-    local base, span = self.crownBottom, math.max(1, self.crownBottom - self.crownTop)
     -- Sideways travel at the very top of the crown. Still air sways evenly both ways; a wind
     -- direction leans the crown downwind, and gusts push it further rather than back.
     local direction = rendering.windDirection or 0
-    local lean = (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6
-    local flat = scratchPoints
+    lean = (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6
+    grid = rendering.pixelWind and (rendering.pixelGrid or 3) or nil
+  end
+  local base, span = self.crownBottom, math.max(1, self.crownBottom - self.crownTop)
+
+  if not lean then
+    for _, facet in ipairs(self.wood) do
+      love.graphics.setColor(facet.color)
+      love.graphics.polygon("fill", facet.points)
+    end
+  end
+
+  love.graphics.push()
+  love.graphics.translate(self.lean, self.canopyY)
+  if lean then
+    -- Wood inside the crown bends with it, so branches stay in their clumps; the trunk below
+    -- the crown stands still.
+    for _, facet in ipairs(self.wood) do
+      love.graphics.setColor(facet.color)
+      drawBent(facet.points, -self.lean, -self.canopyY, lean, grid, base, span)
+    end
     for _, canopy in ipairs(self.canopies) do
       for _, triangle in ipairs(canopy.triangles) do
-        local points = triangle.points
-        for k = 1, 5, 2 do
-          local vx, vy = canopy.x + points[k], canopy.y + points[k + 1]
-          local offsetX = lean * clamp((base - vy) / span, 0, 1)
-          flat[k] = vx + (grid and math.floor(offsetX / grid + 0.5) * grid or offsetX)
-          flat[k + 1] = vy
-        end
         love.graphics.setColor(triangle.color)
-        love.graphics.polygon("fill", flat)
+        drawBent(triangle.points, canopy.x, canopy.y, lean, grid, base, span)
       end
     end
   else
@@ -549,7 +647,6 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
       love.graphics.pop()
     end
   end
-  love.graphics.setShader()
   love.graphics.pop()
 
   if selected then
