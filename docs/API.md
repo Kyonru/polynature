@@ -208,6 +208,27 @@ Give it to a renderer with `renderer:setTheme(theme)` for its light colours and 
 the renderer draws, live: saturation and brightness multiply, and colours lean towards a tinted grey
 by `tintAmount`. Missing fields go back to no change, so `renderer:setGrade()` clears it.
 
+### Seasons, snow and growth
+
+Seasons and snow are part of the material, so a whole scene changes at no cost and can change
+every frame:
+
+```lua
+renderer:setSeason(0.5)  -- 0 spring, 0.25 summer (the default), 0.5 autumn, 0.75 winter; wraps round
+renderer:setSnow(0.6)    -- 0 to 1, settling first on what faces up; setSnow(amount, {r, g, b}) recolours it
+```
+
+Through the year, broadleaf crowns and bush foliage freshen in spring, turn orange and red facet by
+facet in autumn, and drop their leaves towards winter before leafing out again. Blooms fall with them,
+grass and herbs dry to straw, and evergreens (pines, cypresses, tiered and conifer crowns, ferns)
+keep their needles but dull in winter. Wood, stone, mushrooms and cacti only take snow. From the
+side, snow settles on upward-facing facets first; from above, on what stands highest. The renderer
+options `season` and `snow` set both from the start.
+
+A tree's `evergreen` option overrides whether it keeps its leaves. Its `growth` option, from 0.05 to
+1, builds it younger: shorter and thinner, with a smaller crown, fewer forks and fewer tiers, so a
+row of the same seed at 0.15, 0.4, 0.7 and 1 shows one tree growing up.
+
 ### Scenes and biomes
 
 `PolyTrees.scatter(options)` fills an area with seeded assets from a biome. Bigger things are placed
@@ -296,6 +317,8 @@ long the first branches are and `width` how big the clumps are.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
+| `growth` | `1` | How grown the tree is, 0.05 (a sapling) to 1 |
+| `evergreen` | conifers | Whether the crown keeps its leaves through winter |
 | `branchDepth` | `3` | How many times the branches fork, 1 to 5 |
 | `branchSpread` | `38` | Degrees each fork spreads its branches either side |
 | `branchRatio` | `0.72` | How much shorter each fork's branches are |
@@ -339,6 +362,8 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | `windStrength` | `3.2` | Wind amplitude, clamped from 0 to 12 |
 | `light` | `{x = -0.55, y = -0.62, z = 0.56}` | Direction the light comes from, as `{x, y, z}` or `{x =, y =, z =}`; see Lighting |
 | `windDirection` | `0` | -1 to 1, or `{x, y}`: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further. Side view uses x |
+| `season` | `0.25` | Time of year, 0 to 1: 0 spring, 0.25 summer, 0.5 autumn, 0.75 winter; see `setSeason` |
+| `snow` | `0` | Snow cover, 0 to 1; see `setSnow` |
 | `colorStyle` | follows `PolyTrees.setColorStyle` | `rich`, `classic`, `toon`, or a registered style |
 | `surface` | `"plain"` | `plain`, `facets`, or a registered surface |
 | `styleValues` | built-in defaults | Values for style and surface uniforms, such as `toonBands` or `outlineColor` |

@@ -74,7 +74,36 @@ Materials.values = {
   shadowLength = 0.6,
   topShadowLength = 0.3,
   shadowSquash = 0.2,
+  -- Seasons (see Materials.seasonValues; all 0 is summer, the assets' own colours) and snow.
+  seasonSpring = 0,
+  seasonAutumn = 0,
+  seasonBare = 0,
+  seasonWinter = 0,
+  snow = 0,
+  snowColor = {0.94, 0.96, 1.0},
 }
+
+-- The season uniforms for a time of year from 0 to 1: 0 is spring, 0.25 summer, 0.5 autumn and
+-- 0.75 winter, wrapping back to spring. Broadleaf crowns turn through autumn, drop their leaves by
+-- winter, and leaf out again as spring comes.
+function Materials.seasonValues(season)
+  local s = season % 1
+  local function near(center)
+    local distance = math.abs(s - center)
+    return math.max(0, 1 - math.min(distance, 1 - distance) / 0.25)
+  end
+  local bare, autumn
+  if s < 0.5 then
+    bare, autumn = 0, near(0.5)
+  elseif s < 0.75 then
+    bare, autumn = (s - 0.5) / 0.25, 1
+  elseif s < 0.9 then
+    bare, autumn = 1, 1
+  else
+    bare, autumn = 1 - (s - 0.9) / 0.1, 0
+  end
+  return {seasonSpring = near(0), seasonAutumn = autumn, seasonBare = bare, seasonWinter = near(0.75)}
+end
 
 local templates, shaders = {}, {}
 

@@ -426,7 +426,9 @@ local function makeFlower(rng,o,item)
     local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
     -- In a patch, some stems off the middle carry a bud that has not opened yet.
     if count>1 and index~=math.ceil(count/2) and rng:random()<0.22 then style="bud" end
+    local bloomFrom=#plant.facets+1
     appendTranslatedFacets(plant.facets,flowerBuilders[style](rng,o,size),x,topY)
+    for facetIndex=bloomFrom,#plant.facets do plant.facets[facetIndex].material=4 end
     item.flexible[#item.flexible+1]=plant
   end
   item.shadowWidth=o.spread*0.48
@@ -967,6 +969,7 @@ local function makeTopFlower(rng,o,item)
     local from=#item.static+1
     appendTranslatedFacets(item.static,topBlooms[style](rng,o,size),x,y)
     setHeights(item.static,from,o.height*range(rng,0.68,1.0))
+    for facetIndex=from,#item.static do item.static[facetIndex].material=4 end
   end
   local size=recenter(item)
   item.shadowWidth=size*0.4
@@ -1038,6 +1041,7 @@ local function smallBloom(list,rng,color,x,y,r,height)
     facet(list,shade(color,range(rng,-0.1,0.16)),x,y,x+math.cos(a-0.6)*r*0.55,y+math.sin(a-0.6)*r*0.55,
       x+math.cos(a)*r,y+math.sin(a)*r,x+math.cos(a+0.6)*r*0.55,y+math.sin(a+0.6)*r*0.55)
     if height then list[#list].heights={height,height,height,height} end
+    list[#list].material=4
   end
 end
 
@@ -1368,6 +1372,7 @@ local function makeLog(rng,o,item)
     local x,a=range(rng,left,right-r*0.5),range(rng,length*0.05,length*0.12)
     local y=-2*r
     facet(item.static,shade(o.mossColor,range(rng,0,0.14)),x-a,y+r*0.12,x-a*0.35,y-r*0.2,x+a*0.4,y-r*0.16,x+a,y+r*0.12)
+    item.static[#item.static].material=3
   end
   item.shadowWidth=length*0.5
   item.selectY=-r
@@ -1417,6 +1422,7 @@ local function makeTopLog(rng,o,item)
       local x,a=range(rng,left+r,right-r),range(rng,length*0.05,length*0.1)
       facet(item.static,shade(o.mossColor,range(rng,0,0.14)),x-a,-r*0.1,x,-r*0.55,x+a,-r*0.05,x,r*0.3)
       item.static[#item.static].heights={r*2,r*2,r*2,r*2}
+      item.static[#item.static].material=3
     end
     local angle=range(rng,-0.6,0.6)
     for index=from,#item.static do rotatePoints(item.static[index].points,angle) end
@@ -1617,7 +1623,7 @@ function Nature.new(kind,options)
     static={},animated={},flexible={},
     rigidGroups={},
   },Nature)
-  self.view=o.view
+  self.view,self.style=o.view,o.style
   local build=o.view=="top" and topBuilders[kind] or builders[kind]
   build(love.math.newRandomGenerator(o.seed),o,self)
   -- Shaped once everything is built, so facets from different builders that meet form one part.
@@ -1642,11 +1648,18 @@ end
 -- differs from the one the asset was last lit by.
 -- A mesh for the static facets and one per group, built on first draw; the material lights them
 -- on the GPU, so they never change afterwards.
+-- What each kind is made of, for seasons and snow (see Meshes.build): flowers, grass and clover
+-- or moss are herbs, ferns evergreen, bush lobes broadleaf foliage, and the rest wood or stone.
+-- Blooms and moss tag their own facets.
+local materials={flower=3,grass=3,fern=2}
 function Nature:buildMeshes()
-  self.staticMesh=Meshes.build({{self.static}})
-  for _,list in ipairs({self.rigidGroups,self.flexible,self.animated}) do
-    for _,group in ipairs(list) do group.mesh=Meshes.build({{group.facets}}) end
-  end
+  local material=materials[self.kind] or 0
+  if self.kind=="bush" and self.view=="top" then material=1 end
+  if self.kind=="groundcover" and (self.style=="clover" or self.style=="moss") then material=3 end
+  self.staticMesh=Meshes.build({{self.static,0,0,material}})
+  for _,group in ipairs(self.rigidGroups) do group.mesh=Meshes.build({{group.facets,0,0,0}}) end
+  for _,group in ipairs(self.flexible) do group.mesh=Meshes.build({{group.facets,0,0,material}}) end
+  for _,group in ipairs(self.animated) do group.mesh=Meshes.build({{group.facets,0,0,1}}) end
   self.meshesBuilt=true
 end
 

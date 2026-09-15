@@ -34,6 +34,8 @@ function Renderer.new(options)
   local light = options.light or {}
   self:setLight(light.x or light[1] or Lighting.defaultX, light.y or light[2] or Lighting.defaultY,
     light.z or light[3] or Lighting.defaultZ)
+  self:setSeason(options.season or 0.25)
+  if options.snow then self:setSnow(options.snow) end
   if not self:getMaterial() then self.windEnabled = false end
   return self
 end
@@ -93,6 +95,31 @@ end
 
 function Renderer:getLight()
   return self.lightX, self.lightY, self.lightZ
+end
+
+-- The time of year, from 0 to 1: 0 spring, 0.25 summer (the assets' own colours, the default),
+-- 0.5 autumn and 0.75 winter, wrapping round. Broadleaf crowns turn and drop their leaves, grass
+-- dries and evergreens dull. Free to change every frame.
+function Renderer:setSeason(season)
+  assert(type(season) == "number", "polytrees: season must be a number")
+  self.season = season % 1
+  for name, value in pairs(Materials.seasonValues(self.season)) do self:setStyleValue(name, value) end
+end
+
+function Renderer:getSeason()
+  return self.season
+end
+
+-- How much snow lies on everything, from 0 to 1, settling first on what faces up (or from above,
+-- on what stands highest); `color` changes its colour. Free to change every frame.
+function Renderer:setSnow(amount, color)
+  assert(type(amount) == "number", "polytrees: snow must be a number")
+  self:setStyleValue("snow", math.max(0, math.min(1, amount)))
+  if color then self:setStyleValue("snowColor", {color[1], color[2], color[3]}) end
+end
+
+function Renderer:getSnow()
+  return self.styleValues.snow
 end
 
 -- This renderer's colour style, or nil to follow PolyTrees.setColorStyle.

@@ -20,6 +20,19 @@ attribute vec3 FacetNormal;
 attribute vec4 FacetShade;
 attribute vec3 FacetCorner;
 attribute float FacetHeight;
+attribute float FacetMaterial;
+
+// Seasons, from Materials.seasonValues, act on what a facet is made of (FacetMaterial: 0 wood,
+// stone and the rest, 1 broadleaf foliage, 2 evergreen, 3 grass and herbs, 4 blooms). Spring
+// freshens broadleaf crowns; autumn turns them, facet by facet; `seasonBare` is the share of their
+// leaves and of blooms that has fallen; winter dulls evergreens and dries grass. `snow` settles
+// first on what faces up, or from above on what stands highest.
+uniform float seasonSpring;
+uniform float seasonAutumn;
+uniform float seasonBare;
+uniform float seasonWinter;
+uniform float snow;
+uniform vec3 snowColor;
 
 // Top view: 1 for assets seen from straight above, whose vertices carry their height above the
 // ground. windMode 3 moves each point along `topLean` by its share of `heightSpan`, so higher
@@ -114,14 +127,41 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
         }
     }
 
+    vec3 base = FacetBase.rgb;
+    float alpha = FacetBase.a;
+    float random = FacetShade.w;
+    float baseLuma = dot(base, vec3(0.299, 0.587, 0.114));
+    int material = int(FacetMaterial + 0.5);
+    if (material == 1) {
+        base = mix(base, base * vec3(1.02, 1.12, 0.78) + vec3(0.05, 0.07, 0.0), seasonSpring * 0.6);
+        vec3 turned = mix(vec3(0.93, 0.55, 0.12), vec3(0.78, 0.20, 0.10), random) * (0.55 + baseLuma * 1.1);
+        base = mix(base, turned, clamp(seasonAutumn * 1.6 - random * 0.6, 0.0, 1.0));
+        if (random < seasonBare) alpha = 0.0;
+    } else if (material == 2) {
+        base = mix(base, base * vec3(0.82, 0.88, 0.95), seasonWinter * 0.5);
+    } else if (material == 3) {
+        vec3 straw = vec3(0.74, 0.64, 0.38) * (0.6 + baseLuma * 0.9);
+        base = mix(base, straw, max(seasonAutumn * 0.45, seasonWinter * 0.8));
+    } else if (material == 4) {
+        if (random * 0.9 + 0.05 < seasonBare) alpha = 0.0;
+    }
+    if (snow > 0.0) {
+        float up = topView > 0.5
+            ? clamp(FacetHeight / max(heightSpan, 0.0001), 0.0, 1.0) * 0.7 + 0.3 * FacetNormal.z
+            : clamp(0.2 - FacetNormal.y * 1.6, 0.0, 1.0);
+        base = mix(base, snowColor, smoothstep(1.0 - snow, 1.3 - snow, up * 0.85 + random * 0.15));
+    }
+    // A fallen facet collapses to a point, so it costs nothing to draw and casts no shadow.
+    if (alpha == 0.0) vertex_position = vec4(0.0, 0.0, 0.0, 1.0);
+
     float facing = dot(FacetNormal, lightDirection);
     float amount = clamp((facing - lightNeutral) * lightGain, FacetShade.y, FacetShade.z);
     amount = clamp(amount + FacetShade.x, -1.0, 1.0);
-    vec3 color = clamp(styleColor(FacetBase.rgb, amount), 0.0, 1.0);
+    vec3 color = clamp(styleColor(base, amount), 0.0, 1.0);
     float gradeLuma = dot(color, vec3(0.299, 0.587, 0.114));
     color = mix(vec3(gradeLuma), color, gradeSaturation) * gradeBrightness;
     color = mix(color, gradeLuma * gradeTint, gradeTintAmount);
-    vLit = vec4(clamp(color, 0.0, 1.0), FacetBase.a);
+    vLit = vec4(clamp(color, 0.0, 1.0), alpha);
     vCorner = FacetCorner;
     vShade = FacetShade;
     return transform_projection * vertex_position;

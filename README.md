@@ -16,6 +16,8 @@ with soft shadows and plant wind animation—without image assets or dependencie
 - Lighting on the GPU from any direction, free to animate, with rich, classic and toon colour
   styles, facet outlines, and custom GLSL colour styles and surfaces
 - Side and top views of every asset, with cast shadows and wind in both
+- Seasons and snow on the GPU (autumn colours, falling leaves, dry grass, snow on what faces up)
+  and tree growth from sapling to full size
 - Seeded scenes from biomes (forest, meadow, taiga, swamp, desert, crystal, or your own), with
   spacing, clumps, paths to keep clear, and one call to draw them with culling
 - Post effects for a canvas of assets (silhouette outlines, oil paint, custom) and themes with
@@ -93,7 +95,7 @@ right-click to step back.
 
 - `Left` / `Right`, `A` / `D`, or `Tab`: change showcase page
 - `1`–`9` or the page tabs (Overview, Trees, Species, Bushes, Flowers, Rocks, Minerals,
-  Undergrowth, Scenes, Seeds): jump directly to a page
+  Undergrowth, Growth, Scenes, Seeds): jump directly to a page
 - `Space` or `R`: generate another deterministic set
 - Click an item: select it and show its seed and triangle count; click it again to deselect
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
@@ -107,6 +109,7 @@ right-click to step back.
 - `G`: cycle themes: none, spring, autumn, night, desert
 - `H`: cycle shadows: none (the default), soft ground shadows, cast shadows
 - `F`: switch between side view and top view
+- `N`: cycle seasons (summer, autumn, late autumn, winter, spring, or a running year); `K`: snow
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit

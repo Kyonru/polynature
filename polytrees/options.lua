@@ -45,6 +45,9 @@ local optional = {
   palette = true,
   -- Tiered crowns
   tiers = true,
+  -- Seasons and age
+  evergreen = true,
+  growth = true,
 }
 
 local shapes = {
@@ -140,6 +143,8 @@ function Options.normalize(input)
   optionalNumber("clumpAspect", 0.1, 4)
   optionalNumber("clumpDroop", -2, 2)
   optionalNumber("tiers", 2, 8, true)
+  optionalNumber("growth", 0.05, 1)
+  assert(result.evergreen == nil or type(result.evergreen) == "boolean", "evergreen must be boolean")
   optionalNumber("detail", Detail.minimum, Detail.maximum)
   assert(result.view == "side" or result.view == "top", "view must be side or top")
   if result.palette ~= nil then

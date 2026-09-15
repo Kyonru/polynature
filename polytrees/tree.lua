@@ -806,6 +806,22 @@ function Tree.new(options)
   self.trunkHeight = options.trunkHeight or rng:random(62, 78)
   self.trunkWidth = options.trunkWidth or rng:random(8, 12)
   self.trunkColor = options.trunkColor or {0.32, 0.18, 0.09, 1}
+  -- Conifers keep their needles through winter unless told otherwise.
+  self.evergreen = options.evergreen
+  if self.evergreen == nil then self.evergreen = options.arrangement == "tiered" or options.shape == "conifer" end
+  -- A young tree is shorter and thinner, with a smaller crown, fewer forks and fewer tiers.
+  local growth = options.growth or 1
+  if growth < 1 then
+    self.trunkHeight = self.trunkHeight * (0.25 + 0.75 * growth)
+    self.trunkWidth = self.trunkWidth * (0.35 + 0.65 * growth)
+    options.width = options.width * (0.3 + 0.7 * growth)
+    options.height = options.height * (0.3 + 0.7 * growth)
+    if options.arrangement == "branched" then
+      options.branchDepth = math.max(1, (options.branchDepth or 3) - math.floor((1 - growth) * 2.5))
+    elseif options.arrangement == "tiered" then
+      options.tiers = math.max(2, math.floor((options.tiers or 3) * (0.5 + 0.5 * growth) + 0.5))
+    end
+  end
   local branched = options.arrangement == "branched"
   self.view = options.view or "side"
   if self.view == "top" then
@@ -872,9 +888,11 @@ end
 
 -- The wood, then every crown in drawing order, placed in tree space.
 local function treeParts(tree)
-  local parts = {{tree.wood, 0, 0}}
+  -- Wood, then foliage that turns and falls with the seasons, or evergreen that stays.
+  local foliage = tree.evergreen and 2 or 1
+  local parts = {{tree.wood, 0, 0, 0}}
   for _, canopy in ipairs(tree.canopies) do
-    parts[#parts + 1] = {canopy.triangles, tree.lean + canopy.x, tree.canopyY + canopy.y}
+    parts[#parts + 1] = {canopy.triangles, tree.lean + canopy.x, tree.canopyY + canopy.y, foliage}
   end
   return parts
 end

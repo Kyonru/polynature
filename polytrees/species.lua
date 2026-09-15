@@ -118,7 +118,7 @@ end
 function makers.pine(seed)
   local palette = paletteOf(seed, 2, needles, 1)
   return {
-    arrangement = "tiered", shape = "conifer", color = palette[1],
+    arrangement = "tiered", shape = "conifer", color = palette[1], evergreen = true,
     tiers = math.floor(between(seed, 11, 4, 6)),
     width = between(seed, 4, 40, 50), height = between(seed, 5, 72, 92),
     trunkHeight = between(seed, 1, 30, 40), trunkWidth = between(seed, 3, 6, 8),
@@ -130,7 +130,7 @@ function makers.cypress(seed)
   local palette = paletteOf(seed, 2, needles, 1)
   return {
     -- A narrow flame: steep branches close about the trunk, each ending in a tall clump.
-    arrangement = "branched", color = palette[1], palette = paletteOf(seed, 2, needles, 2),
+    arrangement = "branched", color = palette[1], palette = paletteOf(seed, 2, needles, 2), evergreen = true,
     -- Clumps hang down over the wood below each tip, so the foliage reaches almost to the ground.
     width = between(seed, 4, 26, 32), height = between(seed, 5, 80, 96), branchLength = 0.4,
     trunkHeight = between(seed, 1, 12, 18), trunkWidth = between(seed, 3, 6, 8),

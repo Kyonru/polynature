@@ -149,6 +149,18 @@ local function undergrowthPresets()
   }
 end
 
+-- One tree of each of six species at four ages, the same seed along each row.
+local function growthPresets()
+  local result={}
+  for row,species in ipairs({"oak","maple","birch","willow","pine","acacia"}) do
+    for column,growth in ipairs({0.15,0.4,0.7,1}) do
+      result[#result+1]={kind="tree",species=species,growth=growth,seed=3100+row*211,fixedScale=0.9,
+        name=species:gsub("^%l",string.upper).." "..math.floor(growth*100+0.5).."%"}
+    end
+  end
+  return result
+end
+
 local function speciesPresets()
   local result={}
   for _,species in ipairs(PolyTrees.species) do
@@ -198,6 +210,7 @@ local pages = {
   {name="Rocks",presets=rockPresets()},
   {name="Minerals",presets=mineralPresets()},
   {name="Undergrowth",presets=undergrowthPresets()},
+  {name="Growth",presets=growthPresets()},
   {name="Scenes",scenes=true,presets={}},
   {name="Seeds",presets={}},
 }
@@ -237,6 +250,15 @@ local postChains = {
   {label = "PAINT+OUTLINE", "paint", "outline"},
 }
 local postIndex = 1
+-- Seasons N steps through, the last cycling through the year; TREES_SEASON picks one by name and
+-- TREES_SNOW sets the snow, for captures.
+local seasons = {
+  {name = "Summer", value = 0.25}, {name = "Autumn", value = 0.5}, {name = "Late autumn", value = 0.64},
+  {name = "Winter", value = 0.8}, {name = "Spring", value = 0.02}, {name = "Cycle", value = 0.25, cycle = true},
+}
+local seasonIndex = 1
+local snowSteps = {0, 0.35, 0.7, 1}
+local snowIndex = 1
 -- H cycles shadows: none, each asset's soft ground shadow, or cast shadows laid out from the light.
 -- TREES_SHADOWS=soft or cast starts with one, for captures.
 local shadowModes = {"none", "soft", "cast"}
@@ -290,9 +312,9 @@ local function rebuildTrees()
     local kind=preset.kind or "tree"
     if kind=="tree" and preset.species then
       trees[index] = PolyTrees.new({
-        seed = 1709 + index * 103 + seedOffset, name = preset.name, species = preset.species,
+        seed = (preset.seed or 1709 + index * 103) + seedOffset, name = preset.name, species = preset.species,
         scale = preset.fixedScale or 0.88 + (index % 4) * 0.035, theme = activeTheme,
-        view = topView and "top" or nil,
+        view = topView and "top" or nil, growth = preset.growth,
       })
     elseif kind=="tree" then
       trees[index] = PolyTrees.new({
@@ -387,6 +409,20 @@ function love.load()
   -- TREES_COLOR and TREES_SURFACE start with another colour style or surface, for captures.
   if os.getenv("TREES_COLOR") then PolyTrees.setColorStyle(os.getenv("TREES_COLOR")) end
   if os.getenv("TREES_SURFACE") then renderer:setSurface(os.getenv("TREES_SURFACE")) end
+  for index, season in ipairs(seasons) do
+    if season.name:lower() == (os.getenv("TREES_SEASON") or ""):lower() then
+      seasonIndex = index
+      renderer:setSeason(season.value)
+    end
+  end
+  if os.getenv("TREES_SNOW") then
+    -- The nearest of the snow steps, so the toolbar shows what is drawn.
+    local amount = tonumber(os.getenv("TREES_SNOW")) or 0
+    for index, step in ipairs(snowSteps) do
+      if math.abs(step - amount) < math.abs(snowSteps[snowIndex] - amount) then snowIndex = index end
+    end
+    renderer:setSnow(snowSteps[snowIndex])
+  end
   for index, name in ipairs(themeNames) do
     if name and name == os.getenv("TREES_THEME") then
       themeIndex, activeTheme = index, PolyTrees.newTheme(name)
@@ -477,6 +513,17 @@ local controls = {
       PolyTrees.setDetail(chosen)
       rebuildTrees()
     end},
+  {key = "n", label = "Season", value = function() return seasons[seasonIndex].name end,
+    step = function(direction)
+      seasonIndex = stepIndex(seasonIndex, #seasons, direction)
+      renderer:setSeason(seasons[seasonIndex].value)
+    end},
+  {key = "k", label = "Snow", value = function()
+    return snowSteps[snowIndex] == 0 and "None" or string.format("%d%%", snowSteps[snowIndex] * 100)
+  end, step = function(direction)
+    snowIndex = stepIndex(snowIndex, #snowSteps, direction)
+    renderer:setSnow(snowSteps[snowIndex])
+  end},
   {key = "space", label = "Regenerate", hint = "Space", action = true,
     step = function() seedOffset = seedOffset + 10000; rebuildTrees() end},
   {key = "s", label = "Screenshot", action = true,
@@ -504,7 +551,7 @@ local function layoutHeader(width)
   for index, control in ipairs(controls) do
     if not control.action then
       local hint = control.hint or control.key:upper()
-      local buttonWidth = math.max(88, tinyFont:getWidth(control.label:upper()) + tinyFont:getWidth(hint) + 36,
+      local buttonWidth = math.max(80, tinyFont:getWidth(control.label:upper()) + tinyFont:getWidth(hint) + 36,
         labelFont:getWidth(control.value()) + 24)
       if x + buttonWidth > right and x > left then x, y = left, y + 44 end
       headerRects.controls[index] = {x = x, y = y, width = buttonWidth, height = 38, hint = hint}
@@ -514,9 +561,12 @@ local function layoutHeader(width)
   x, y = left, y + 38 + 14
   headerRects.tabsY = y
   pageRects = {}
+  -- Tabs wrap before the page's asset and triangle counts, printed at the right of their row.
+  local tabsRight = right - smallFont:getWidth(string.format("%d assets  ·  %d,000 triangles", pageAssets,
+    math.floor(pageTriangles / 1000))) - 24
   for index, page in ipairs(pages) do
     local tabWidth = smallFont:getWidth(index .. "  " .. page.name) + 26
-    if x + tabWidth > right and x > left then x, y = left, y + 34 end
+    if x + tabWidth > tabsRight and x > left then x, y = left, y + 34 end
     pageRects[index] = {x = x, y = y, width = tabWidth, height = 28}
     x = x + tabWidth + 4
   end
@@ -622,6 +672,7 @@ end
 
 function love.update(dt)
   renderer:update(dt)
+  if seasons[seasonIndex].cycle then renderer:setSeason(renderer:getSeason() + dt * 0.04) end
   if captureQueued then
     captureFrames = captureFrames + 1
     if captureFrames >= 120 then love.event.quit() end
