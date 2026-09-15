@@ -1652,10 +1652,14 @@ end
 -- or moss are herbs, ferns evergreen, bush lobes broadleaf foliage, and the rest wood or stone.
 -- Blooms and moss tag their own facets.
 local materials={flower=3,grass=3,fern=2}
+local function staticMaterial(self)
+  if self.kind=="bush" and self.view=="top" then return 1 end
+  if self.kind=="groundcover" and (self.style=="clover" or self.style=="moss") then return 3 end
+  return materials[self.kind] or 0
+end
+
 function Nature:buildMeshes()
-  local material=materials[self.kind] or 0
-  if self.kind=="bush" and self.view=="top" then material=1 end
-  if self.kind=="groundcover" and (self.style=="clover" or self.style=="moss") then material=3 end
+  local material=staticMaterial(self)
   self.staticMesh=Meshes.build({{self.static,0,0,material}})
   for _,group in ipairs(self.rigidGroups) do group.mesh=Meshes.build({{group.facets,0,0,0}}) end
   for _,group in ipairs(self.flexible) do group.mesh=Meshes.build({{group.facets,0,0,material}}) end
@@ -1827,6 +1831,37 @@ function Nature:draw(x,groundY,fitScale,rendering)
   end
   if material then send(material,"groundOffset",0) end
   love.graphics.setShader()
+  love.graphics.pop()
+end
+
+-- The parts a scene batch can merge (see batch.lua), in the asset's own units, and the asset's height;
+-- nil for assets that must be drawn on their own: bushes from the side, whose lobes sway as wholes,
+-- and rocks with facet lines. `phase` is the entry's wind phase.
+function Nature:batchParts(phase)
+  if self.view=="side" and #self.animated>0 then return nil end
+  for _,group in ipairs(self.rigidGroups) do
+    if group.edgeWidth>0 then return nil end
+  end
+  local seed=self.seed+(phase or 0)
+  local top=self.view=="top"
+  local parts={{self.static,0,0,staticMaterial(self),sway={(seed%997)/71,top and swaying[self.kind] and 1 or 0}}}
+  for _,group in ipairs(self.rigidGroups) do parts[#parts+1]={group.facets,0,0,0,sway={0,0}} end
+  for index,group in ipairs(self.flexible) do
+    parts[#parts+1]={group.facets,0,0,staticMaterial(self),span=group.height,
+      sway={seed*0.17+group.phase+index*0.41,group.flex}}
+  end
+  if top then return parts,self.maxHeight end
+  local _,upper=self:bounds()
+  return parts,math.max(1,-upper/self.scale)
+end
+
+-- The asset's soft ground shadow alone, for batches that draw the asset itself in a shared mesh.
+function Nature:drawGroundShadow(x,groundY,fitScale)
+  if not self.shadow then return end
+  love.graphics.push()
+  love.graphics.translate(x,groundY)
+  love.graphics.scale(self.scale*(fitScale or 1))
+  drawShadow(self.shadowWidth,self.view=="top")
   love.graphics.pop()
 end
 

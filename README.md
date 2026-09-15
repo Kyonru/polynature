@@ -134,6 +134,7 @@ polytrees/
   theme.lua             themes and their presets
   scatter.lua           biomes and seeded scenes
   daylight.lua          time-of-day keyframes
+  batch.lua             scene batches in shared meshes
   species.lua           tree species
   detail.lua            the default detail
   nature.lua            bush, flower, rock, and mineral generators
@@ -157,3 +158,9 @@ with the light moving every frame. Building scales with triangles: an oak takes 
 detail 0.25, 14 ms at 1 and 45 ms at 2. Meshes take 68 bytes a vertex, about 3.3 MB for that
 scene. Post effects cost per pixel of the canvas they run over; the oil-paint filter is the heavy
 one, and is best run over a low-resolution layer.
+
+Scenes draw one asset at a time unless batched. A batched scene (`scatter({batch = true})`)
+merges its assets into chunked meshes whose plants still sway on the GPU: in a 3,000 × 1,600
+top-view forest of 5,000 assets, drawing drops from 37 ms and 10,000 draw calls a frame to 4.5 ms
+and 140; a 3,000-wide side-view meadow of 340 assets drops from 4.1 ms to 0.8 ms. Batched
+plants do not react to pushers; `batch = "static"` batches only what never moves.

@@ -908,9 +908,35 @@ function Tree:bounds()
   return cache[1], cache[2], cache[3], cache[4]
 end
 
+-- The parts a scene batch can merge (see batch.lua) and the tree's height: from above only, where the
+-- whole tree sways by height; from the side the crown bends apart from the trunk, so the tree is
+-- drawn on its own. `phase` is the entry's wind phase.
+function Tree:batchParts(phase)
+  if self.view ~= "top" then return nil end
+  local parts = treeParts(self)
+  local sway = {((self.seed + (phase or 0)) % 997) / 71, 1}
+  for _, part in ipairs(parts) do part.sway = sway end
+  return parts, self.maxHeight
+end
+
 -- How many triangles the tree draws.
 function Tree:triangleCount()
   return Meshes.triangles(treeParts(self))
+end
+
+-- The tree's soft ground shadow alone, for batches that draw the tree itself in a shared mesh.
+function Tree:drawGroundShadow(x, groundY, fitScale)
+  if not self.shadow then return end
+  love.graphics.push()
+  love.graphics.translate(x, groundY)
+  love.graphics.scale(self.scale * (fitScale or 1))
+  if self.view == "top" then
+    local left, top, right, bottom = self:bounds()
+    drawSoftShadow(math.min(right - left, bottom - top) * 0.5 / self.scale, true)
+  else
+    drawSoftShadow(31)
+  end
+  love.graphics.pop()
 end
 
 function Tree:draw(x, groundY, fitScale, rendering)

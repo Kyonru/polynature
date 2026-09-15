@@ -1,8 +1,9 @@
 -- Meshes for generated assets. Every facet of a list is fanned into triangles, and each vertex
 -- carries what the material shader needs to light and style its facet (see shaders/material.glsl).
 -- Lighting happens on the GPU, so meshes are built once, on first draw, and never change: moving
--- the light or changing the colour style costs nothing. Parts are {facets, dx, dy}: a facet list
--- and the offset its points are drawn at. A built mesh is a handle, {mesh = Mesh}.
+-- the light or changing the colour style costs nothing. Parts are {facets, dx, dy, material}: a
+-- facet list, the offset its points are drawn at, and what it is made of. A built mesh is a handle,
+-- {mesh = Mesh}.
 local Meshes = {}
 
 local hasFFI, ffi = pcall(require, "ffi")
@@ -17,30 +18,54 @@ Meshes.format = {
   {"FacetMaterial", "float", 1}, -- what the facet is, for seasons and snow; see Meshes.build
 }
 local stride = 18      -- floats per vertex, in the order above
+
+-- Scene batches (see batch.lua) add each asset's wind: its phase, and how far it bends (0 for none).
+Meshes.batchFormat = {}
+for index, attribute in ipairs(Meshes.format) do Meshes.batchFormat[index] = attribute end
+Meshes.batchFormat[#Meshes.batchFormat + 1] = {"FacetSway", "float", 2}
+local batchStride = 20
+
 local unlimited = 1000 -- a light share no facet reaches, for facets without limits
 
--- Calls emit(x, y, facet, random, cornerX, cornerY, cornerZ, height, material) for every vertex. A facet polygon is
--- fanned from its first point, and each triangle's corners are (1,0,0), (0,1,0) and (0,0,1), so a
--- surface can tell how near a pixel is to an edge. The edges a fan adds inside a polygon get that
--- corner value pushed past 1, so styles that draw along edges show only the facet's own outline.
+-- Calls emit(x, y, facet, random, cornerX, cornerY, cornerZ, height, material, sway) for every
+-- vertex. A facet polygon is fanned from its first point, and each triangle's corners are (1,0,0),
+-- (0,1,0) and (0,0,1), so a surface can tell how near a pixel is to an edge. The edges a fan adds
+-- inside a polygon get that corner value pushed past 1, so styles that draw along edges show only
+-- the facet's own outline.
+--
+-- A batch part also has `scale`, `originX`, `originY` (where the asset stands in the scene), `view`,
+-- `span` (the asset's height) and `sway`. Its points are placed in the scene, its heights are in scene
+-- units (from the side, the height above the asset's ground), and each vertex's share of `span` rides
+-- on the fraction of its material, so the shader needs no per-asset uniforms.
 local function each(parts, emit)
   for _, part in ipairs(parts) do
     local dx, dy = part[2] or 0, part[3] or 0
+    local scale, originX, originY = part.scale or 1, part.originX or 0, part.originY or 0
+    local span, top, sway = part.span, part.view == "top", part.sway
     for _, facet in ipairs(part[1]) do
       local p = facet.points
       local triangles = #p / 2 - 2
       local random = (math.sin(p[1] * 12.9898 + p[2] * 78.233) * 43758.5453) % 1
       local heights = facet.heights
       local material = facet.material or part[4] or 0
+      local function vertex(k, cornerX, cornerY, cornerZ)
+        local x, y = p[k] + dx, p[k + 1] + dy
+        local height = heights and heights[(k + 1) / 2] or 0
+        local value = material
+        if span then
+          local above = top and height or math.max(0, -y)
+          height = above * scale
+          value = material + math.min(0.999, math.max(0, above / span))
+        end
+        emit(x * scale + originX, y * scale + originY, facet, random, cornerX, cornerY, cornerZ, height, value, sway)
+      end
       for t = 1, triangles do
         local k = 2 * t + 1
         local innerFirst = t > 1 and 1 or 0         -- the fan's first point to this triangle's second
         local innerLast = t < triangles and 1 or 0  -- this triangle's third point back to the first
-        emit(p[1] + dx, p[2] + dy, facet, random, 1, innerLast, innerFirst, heights and heights[1] or 0, material)
-        emit(p[k] + dx, p[k + 1] + dy, facet, random, 0, 1 + innerLast, innerFirst,
-          heights and heights[(k + 1) / 2] or 0, material)
-        emit(p[k + 2] + dx, p[k + 3] + dy, facet, random, 0, innerLast, 1 + innerFirst,
-          heights and heights[(k + 3) / 2] or 0, material)
+        vertex(1, 1, innerLast, innerFirst)
+        vertex(k, 0, 1 + innerLast, innerFirst)
+        vertex(k + 2, 0, innerLast, 1 + innerFirst)
       end
     end
   end
@@ -57,15 +82,18 @@ end
 -- A mesh handle for the parts, or nil when there is nothing to draw. A part's fourth value is what
 -- its facets are made of, for seasons and snow, unless a facet has its own `material`: 0 wood, stone
 -- and anything else, 1 broadleaf foliage, 2 evergreen foliage, 3 grass and herbs, 4 blooms.
-function Meshes.build(parts)
+-- `batched` builds a scene batch, with batch parts and the batch format.
+function Meshes.build(parts, batched)
   local count = vertexCount(parts)
   if count == 0 then return nil end
+  local format, width = Meshes.format, stride
+  if batched then format, width = Meshes.batchFormat, batchStride end
   local mesh
   if hasFFI and love.data and love.data.newByteData then
-    local data = love.data.newByteData(count * stride * 4)
+    local data = love.data.newByteData(count * width * 4)
     local floats = ffi.cast("float*", data:getFFIPointer())
     local i = 0
-    each(parts, function(x, y, facet, random, cornerX, cornerY, cornerZ, height, material)
+    each(parts, function(x, y, facet, random, cornerX, cornerY, cornerZ, height, material, sway)
       local base, limit = facet.base, facet.limit
       floats[i + 16], floats[i + 17] = height, material
       floats[i], floats[i + 1] = x, y
@@ -76,21 +104,24 @@ function Meshes.build(parts)
       floats[i + 11] = limit and limit[2] or unlimited
       floats[i + 12] = random
       floats[i + 13], floats[i + 14], floats[i + 15] = cornerX, cornerY, cornerZ
-      i = i + stride
+      if batched then floats[i + 18], floats[i + 19] = sway and sway[1] or 0, sway and sway[2] or 0 end
+      i = i + width
     end)
-    mesh = love.graphics.newMesh(Meshes.format, count, "triangles", "static")
+    mesh = love.graphics.newMesh(format, count, "triangles", "static")
     mesh:setVertices(data)
   else
     local list = {}
-    each(parts, function(x, y, facet, random, cornerX, cornerY, cornerZ, height, material)
+    each(parts, function(x, y, facet, random, cornerX, cornerY, cornerZ, height, material, sway)
       local base, limit = facet.base, facet.limit
-      list[#list + 1] = {
+      local vertex = {
         x, y, base[1], base[2], base[3], base[4] or 1, facet.nx, facet.ny, facet.nz,
         facet.bias or 0, limit and limit[1] or -unlimited, limit and limit[2] or unlimited, random,
         cornerX, cornerY, cornerZ, height, material,
       }
+      if batched then vertex[19], vertex[20] = sway and sway[1] or 0, sway and sway[2] or 0 end
+      list[#list + 1] = vertex
     end)
-    mesh = love.graphics.newMesh(Meshes.format, list, "triangles", "static")
+    mesh = love.graphics.newMesh(format, list, "triangles", "static")
   end
   return {mesh = mesh}
 end

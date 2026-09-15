@@ -341,6 +341,45 @@ function Renderer:draw(object, x, groundY, options)
   object:draw(x, groundY, options.scale, rendering(self, material, options.shadow, nil, options.phase, pushX, pushY))
 end
 
+-- Shadow uniforms for the renderer's light: from the side a skew along the ground, from above an
+-- offset per unit of height.
+local function sendShadowUniforms(self, material)
+  -- A light up and to the left throws shadows to the right, longer as the light gets lower. Capped,
+  -- so a low sun lays long shadows without streaking across the whole scene.
+  local skew = math.max(-1.8, math.min(1.8, -self.lightX / math.max(-self.lightY, 0.35)))
+  Materials.send(material, "shadowSkew", skew * (self.styleValues.shadowLength or 0.6))
+  -- From above, a shadow falls away from the light along the ground, further the lower it is;
+  -- shorter by default than from the side, so tall assets still read as standing on their shadow.
+  local height = math.max(self.lightZ, 0.2)
+  local reach = self.styleValues.topShadowLength or 0.3
+  Materials.send(material, "shadowOffset", {-self.lightX / height * reach, -self.lightY / height * reach})
+  Materials.send(material, "shadowPass", 1)
+end
+
+-- Draws one batch of a batched scene (see polytrees/batch.lua), in the shadow pass when `shadowPass`.
+local function drawBatch(self, batch, shadowPass)
+  local material = self:getMaterial()
+  if not material or not batch.mesh then return end
+  Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
+  local send = Materials.send
+  send(material, "windMode", 0)
+  send(material, "batched", 1)
+  send(material, "topView", batch.view == "top" and 1 or 0)
+  send(material, "groundOffset", 0)
+  send(material, "grid", self.windEnabled and self.pixelMode and self.pixelGrid or 0)
+  send(material, "elapsed", self.elapsed)
+  send(material, "strength", self.windEnabled and self.windStrength or 0)
+  send(material, "direction", self.windDirection)
+  send(material, "directionY", self.windDirectionY)
+  if shadowPass then sendShadowUniforms(self, material) end
+  love.graphics.setShader(material)
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(batch.mesh.mesh)
+  love.graphics.setShader()
+  send(material, "batched", 0)
+  if shadowPass then send(material, "shadowPass", 0) end
+end
+
 -- Draws a scene from PolyTrees.scatter, or any list of {asset =, x =, y =, scale =} entries, in
 -- order, under the current transform. Options: `shadows`, "none" (the default), "soft" (each
 -- asset's own ground shadow) or "cast"; and `cull`, {x =, y =, width =, height =} in the scene's own
@@ -348,35 +387,63 @@ end
 -- entries were drawn.
 function Renderer:drawScene(scene, options)
   options = options or {}
-  local entries = scene.entries or scene
   local shadows = options.shadows or "none"
   assert(shadows == "none" or shadows == "soft" or shadows == "cast", "polytrees: shadows must be none, soft or cast")
-  local visible = entries
+  -- A batched scene's draw list, or one item per entry.
+  local items = scene.drawList
+  if not items then
+    items = {}
+    for index, entry in ipairs(scene.entries or scene) do items[index] = {entry = entry} end
+  end
+  local visible = items
   local cull = options.cull
   if cull then
     local margin = options.cullMargin or 32
     visible = {}
-    for _, entry in ipairs(entries) do
-      local scale = entry.scale or 1
-      local left, top, right, bottom = entry.asset:bounds()
-      if entry.x + right * scale >= cull.x - margin and entry.x + left * scale <= cull.x + cull.width + margin
-          and entry.y + bottom * scale >= cull.y - margin and entry.y + top * scale <= cull.y + cull.height + margin then
-        visible[#visible + 1] = entry
+    for _, item in ipairs(items) do
+      local left, top, right, bottom
+      if item.batch then
+        left, top, right, bottom = item.batch.left, item.batch.top, item.batch.right, item.batch.bottom
+      else
+        local entry = item.entry
+        local scale = entry.scale or 1
+        left, top, right, bottom = entry.asset:bounds()
+        left, top = entry.x + left * scale, entry.y + top * scale
+        right, bottom = entry.x + right * scale, entry.y + bottom * scale
+      end
+      if right >= cull.x - margin and left <= cull.x + cull.width + margin
+          and bottom >= cull.y - margin and top <= cull.y + cull.height + margin then
+        visible[#visible + 1] = item
       end
     end
   end
   if shadows == "cast" then
     self:beginShadows()
-    for _, entry in ipairs(visible) do
-      self:drawShadow(entry.asset, entry.x, entry.y, {scale = entry.scale, phase = entry.phase})
+    for _, item in ipairs(visible) do
+      if item.batch then
+        drawBatch(self, item.batch, true)
+      else
+        local entry = item.entry
+        self:drawShadow(entry.asset, entry.x, entry.y, {scale = entry.scale, phase = entry.phase})
+      end
     end
     self:endShadows()
   end
-  local soft = shadows == "soft"
-  for _, entry in ipairs(visible) do
-    self:draw(entry.asset, entry.x, entry.y, {scale = entry.scale, shadow = soft, phase = entry.phase})
+  local soft, drawn = shadows == "soft", 0
+  for _, item in ipairs(visible) do
+    if item.batch then
+      if soft then
+        for _, entry in ipairs(item.batch.entries) do entry.asset:drawGroundShadow(entry.x, entry.y, entry.scale) end
+      end
+      drawBatch(self, item.batch, false)
+      drawn = drawn + #item.batch.entries
+    else
+      local entry = item.entry
+      self:draw(entry.asset, entry.x, entry.y, {scale = entry.scale, shadow = soft, phase = entry.phase})
+      drawn = drawn + 1
+    end
   end
-  return #visible
+  return drawn
 end
 
 -- Starts collecting cast shadows: they go to a canvas the size of the current target, so shadows
@@ -402,17 +469,7 @@ function Renderer:drawShadow(object, x, groundY, options)
   local material = self:getMaterial()
   if not material then return end
   Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
-  -- A light up and to the left throws shadows to the right, longer as the light gets lower.
-  -- Capped, so a low sun lays long shadows without streaking across the whole scene.
-  local skew = math.max(-1.8, math.min(1.8, -self.lightX / math.max(-self.lightY, 0.35)))
-  local length = self.styleValues.shadowLength or 0.6
-  Materials.send(material, "shadowSkew", skew * length)
-  -- Seen from above, a shadow falls away from the light along the ground, further the lower it is.
-  -- Shorter by default than from the side, so tall assets still read as standing on their shadow.
-  local height = math.max(self.lightZ, 0.2)
-  local reach = self.styleValues.topShadowLength or 0.3
-  Materials.send(material, "shadowOffset", {-self.lightX / height * reach, -self.lightY / height * reach})
-  Materials.send(material, "shadowPass", 1)
+  sendShadowUniforms(self, material)
   local pushX, pushY = pushAt(self, object, x, groundY, options.scale)
   object:draw(x, groundY, options.scale, rendering(self, material, false, true, options.phase, pushX, pushY))
   Materials.send(material, "shadowPass", 0)

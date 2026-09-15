@@ -300,6 +300,8 @@ end
 | `avoid` | none | `{x =, y =, radius =}` circles to keep clear, such as paths or buildings |
 | `mask` | none | `function(x, y)` returning false where nothing may grow |
 | `variants` | `12` | How many different assets each entry builds before reusing them; `false` for all different |
+| `batch` | `false` | `true` merges assets into shared meshes (see below); `"static"` leaves plants and trees out |
+| `batchChunk` | `512` | Size of the chunks a batched scene is split into, in scene units |
 
 The result is `{entries = {{asset =, x =, y =, scale =, kind =, name =, phase =}, ...}, view =, biome =}`,
 in drawing order. Reused assets share one mesh, so a meadow of hundreds of flowers builds a dozen;
@@ -308,6 +310,25 @@ each entry's `phase` shifts the wind's timing so copies do not sway in step (pas
 `"soft"` or `"cast"`, and `cull = {x =, y =, width =, height =}` skips entries outside that rectangle
 (widened by `cullMargin`, 32). It returns how many entries it drew. The entries are plain data, so a
 game can also draw, sort or collide with them itself.
+
+#### Batching
+
+A scene of thousands of assets draws one asset at a time unless it is batched. `batch = true` (or
+`PolyTrees.batchScene(scene, options)` for a scene you built or changed yourself) merges its assets into
+shared meshes, chunk by chunk, so the whole scene draws in a few hundred calls or fewer. Plants in a
+batch still sway in the wind, worked out on the GPU from each asset's own phase, and seasons, snow,
+occlusion, time of day, cast and soft shadows all work as before. What batching changes:
+
+- Batched plants and trees do not react to pushers or impulses. `batch = "static"` (or `{mode =
+  "static"}`) batches only what never moves (stone, wood, cacti, mushrooms, ground cover), so plants
+  stay interactive.
+- From the side, trees and bushes are always drawn on their own; from above, everything can be batched.
+- Drawing order is kept within each chunk (from above, within bands of similar height), so assets that
+  overlap across a chunk border may swap order.
+- A batch is built from the entries as they were: call `batchScene` again after adding or removing any.
+
+`batchScene` options: `mode` (`"all"` or `"static"`), `chunk` (512) and `size`, the most assets in one
+mesh (400).
 
 Built-in biomes, in `PolyTrees.biomes`: `forest`, `meadow`, `taiga`, `swamp`, `desert` (with the
 desert theme) and `crystal`. Register your own:

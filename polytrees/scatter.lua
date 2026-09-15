@@ -4,6 +4,7 @@
 -- give the same scene. Draw the result with renderer:drawScene.
 local Tree = require("polytrees.tree")
 local Nature = require("polytrees.nature")
+local Batch = require("polytrees.batch")
 
 local Scatter = {}
 
@@ -300,7 +301,11 @@ function Scatter.new(options)
       return a.x < b.x
     end)
   end
-  return {entries = entries, view = view, biome = name, x = x, y = y, width = width, height = height}
+  local scene = {entries = entries, view = view, biome = name, x = x, y = y, width = width, height = height}
+  if options.batch then
+    Batch.build(scene, {mode = options.batch == "static" and "static" or "all", chunk = options.batchChunk})
+  end
+  return scene
 end
 
 return Scatter

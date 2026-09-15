@@ -310,6 +310,8 @@ local function rebuildTrees()
         biome = biome, seed = 4099 + index * 131 + seedOffset, x = 60, width = sceneWidth - 120,
         y = topView and 45 or 0, height = topView and sceneTopDepth - 90 or sceneDepth,
         view = topView and "top" or nil, theme = activeTheme,
+        -- Stone, wood and cacti share meshes; plants stay apart so the pointer still pushes them.
+        batch = "static",
       })
       scenes[index] = scene
       for _, entry in ipairs(scene.entries) do pageTriangles = pageTriangles + entry.asset:triangleCount() end

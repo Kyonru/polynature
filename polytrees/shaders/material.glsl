@@ -22,6 +22,14 @@ attribute vec3 FacetCorner;
 attribute float FacetHeight;
 attribute float FacetMaterial;
 
+// Scene batches (see batch.lua) merge many assets into one mesh. There heights are in scene units,
+// each vertex's share of its asset's height rides on the fraction of FacetMaterial, and FacetSway
+// holds the asset's wind phase and how far it bends, so plants sway here, as the per-asset path
+// does on the CPU, from `elapsed`, `strength` and the wind's `direction` and `directionY`.
+attribute vec2 FacetSway;
+uniform float batched;
+uniform float directionY;
+
 // Seasons, from Materials.seasonValues, act on what a facet is made of (FacetMaterial: 0 wood,
 // stone and the rest, 1 broadleaf foliage, 2 evergreen, 3 grass and herbs, 4 blooms). Spring
 // freshens broadleaf crowns; autumn turns them, facet by facet; `seasonBare` is the share of their
@@ -100,7 +108,27 @@ vec3 styleColor(vec3 base, float amount) {
 
 vec4 position(mat4 transform_projection, vec4 vertex_position) {
     // Height above the ground, before wind or a shadow moves the vertex.
-    float above = topView > 0.5 ? FacetHeight : max(0.0, -(vertex_position.y + groundOffset));
+    float above = (topView > 0.5 || batched > 0.5) ? FacetHeight : max(0.0, -(vertex_position.y + groundOffset));
+    // The vertex's share of its asset's height.
+    float share = batched > 0.5 ? fract(FacetMaterial) : clamp(above / max(heightSpan, 0.0001), 0.0, 1.0);
+    if (batched > 0.5 && FacetSway.y > 0.0 && strength > 0.0) {
+        float phase = FacetSway.x;
+        vec2 offset;
+        if (topView > 0.5) {
+            float bx = sin(elapsed * 1.65 + phase) + sin(elapsed * 0.47 + phase * 1.73) * 0.38;
+            float by = sin(elapsed * 1.37 + phase * 1.3) + sin(elapsed * 0.41 + phase * 2.1) * 0.38;
+            offset = vec2(bx * (1.0 - abs(direction)) * 0.6 + direction * (1.0 + 0.45 * bx),
+                by * (1.0 - abs(directionY)) * 0.6 + directionY * (1.0 + 0.45 * by)) * strength * 1.2 * share;
+        } else {
+            float wave = sin(elapsed * 1.28 + phase) + sin(elapsed * 0.43 + phase * 1.61) * 0.38;
+            float sway = wave * (1.0 - abs(direction)) + direction * (1.0 + 0.45 * wave);
+            float eased = share * share * (3.0 - 2.0 * share);
+            offset = vec2(sway * strength * 1.34, sin(elapsed * 1.71 + phase * 0.73) * strength * 0.10) * eased;
+        }
+        offset *= FacetSway.y;
+        if (grid > 0.0) offset = floor(offset / grid + 0.5) * grid;
+        vertex_position.xy += offset;
+    }
     if (windMode == 1) {
         float share = clamp((bendBase - vertex_position.y) / max(bendSpan, 0.0001), 0.0, 1.0);
         if (ease > 0.5) share = share * share * (3.0 - 2.0 * share);
@@ -127,9 +155,10 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
         if (topView > 0.5) {
             vertex_position.xy += shadowOffset * FacetHeight;
         } else {
-            float height = max(0.0, -(vertex_position.y + groundOffset));
+            float height = batched > 0.5 ? FacetHeight : max(0.0, -(vertex_position.y + groundOffset));
+            float ground = batched > 0.5 ? vertex_position.y + FacetHeight : -groundOffset;
             vertex_position.x += height * shadowSkew;
-            vertex_position.y = -height * shadowSquash - groundOffset;
+            vertex_position.y = ground - height * shadowSquash;
         }
     }
 
@@ -137,7 +166,7 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
     float alpha = FacetBase.a;
     float random = FacetShade.w;
     float baseLuma = dot(base, vec3(0.299, 0.587, 0.114));
-    int material = int(FacetMaterial + 0.5);
+    int material = int(floor(FacetMaterial + 0.001));
     if (material == 1) {
         base = mix(base, base * vec3(1.02, 1.12, 0.78) + vec3(0.05, 0.07, 0.0), seasonSpring * 0.6);
         vec3 turned = mix(vec3(0.93, 0.55, 0.12), vec3(0.78, 0.20, 0.10), random) * (0.55 + baseLuma * 1.1);
@@ -152,11 +181,11 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
         if (random * 0.9 + 0.05 < seasonBare) alpha = 0.0;
     }
     if (occlusion > 0.0) {
-        base *= 1.0 - occlusion * 0.45 * (1.0 - smoothstep(0.0, 0.55, above / max(heightSpan, 0.0001)));
+        base *= 1.0 - occlusion * 0.45 * (1.0 - smoothstep(0.0, 0.55, share));
     }
     if (snow > 0.0) {
         float up = topView > 0.5
-            ? clamp(FacetHeight / max(heightSpan, 0.0001), 0.0, 1.0) * 0.7 + 0.3 * FacetNormal.z
+            ? share * 0.7 + 0.3 * FacetNormal.z
             : clamp(0.2 - FacetNormal.y * 1.6, 0.0, 1.0);
         base = mix(base, snowColor, smoothstep(1.0 - snow, 1.3 - snow, up * 0.85 + random * 0.15));
     }

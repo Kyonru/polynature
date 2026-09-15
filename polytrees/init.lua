@@ -9,6 +9,7 @@ local Materials = require("polytrees.materials")
 local Post = require("polytrees.post")
 local Theme = require("polytrees.theme")
 local Scatter = require("polytrees.scatter")
+local Batch = require("polytrees.batch")
 
 local PolyTrees = {
   VERSION = "0.2.0",
@@ -141,6 +142,13 @@ end
 
 -- Built-in and registered biome names.
 PolyTrees.biomes = Scatter.list
+
+-- Merges a scene's assets into shared meshes for renderer:drawScene; see polytrees/batch.lua. Options:
+-- `mode` ("all" or "static", which keeps plants and trees reacting to pushers), `chunk` and `size`.
+-- Call it again after changing the scene's entries.
+function PolyTrees.batchScene(scene, options)
+  return Batch.build(scene, options)
+end
 
 function PolyTrees.newRenderer(options)
   return Renderer.new(options)
