@@ -9,6 +9,7 @@ function Renderer.new(options)
   self.windEnabled = options.windEnabled ~= false
   self.pixelMode = options.pixelMode or false
   self.pixelGrid = options.pixelGrid or 3
+  self.windDirection = math.max(-1, math.min(1, options.windDirection or 0))
 
   local shaderPath = options.shaderPath or "polytrees/shaders/wind.glsl"
   local ok, shader = pcall(love.graphics.newShader, shaderPath)
@@ -41,6 +42,12 @@ function Renderer:setWindStrength(strength)
   self.windStrength = math.max(0, math.min(12, strength))
 end
 
+-- -1 to 1: which way the wind blows. 0 sways evenly both ways; otherwise everything leans that
+-- way, as far as the size says, and gusts push it further.
+function Renderer:setWindDirection(direction)
+  self.windDirection = math.max(-1, math.min(1, direction))
+end
+
 function Renderer:draw(object, x, groundY, options)
   options = options or {}
   object:draw(x, groundY, options.selected, options.scale, {
@@ -48,6 +55,7 @@ function Renderer:draw(object, x, groundY, options)
     pixelWind = self.windEnabled and self.pixelMode,
     pixelGrid = self.pixelGrid,
     windStrength = self.windStrength,
+    windDirection = self.windDirection,
     elapsed = self.elapsed,
   })
 end

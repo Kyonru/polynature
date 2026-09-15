@@ -46,7 +46,7 @@ loads the bundled shader. One renderer can draw any number of trees.
 `scale` (additional scale multiplier) and `selected` (selection outline).
 
 `renderer:update(dt)` advances wind time. The renderer also exposes
-`setWindEnabled`, `toggleWind`, `setWindStrength`, and `setPixelMode`.
+`setWindEnabled`, `toggleWind`, `setWindStrength`, `setWindDirection`, and `setPixelMode`.
 
 ## Tree options
 
@@ -83,6 +83,7 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | --- | --- | --- |
 | `windEnabled` | `true` | Enables canopy movement |
 | `windStrength` | `3.2` | Wind amplitude, clamped from 0 to 12 |
+| `windDirection` | `0` | -1 to 1: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further |
 | `pixelMode` | `false` | Uses grid-snapped rather than shader movement |
 | `pixelGrid` | `3` | Snap interval for pixel-mode wind |
 | `shaderPath` | bundled path | Override for unusual project layouts |

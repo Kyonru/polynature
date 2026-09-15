@@ -630,6 +630,12 @@ local function drawFlexibleFacets(facets,height,bend,lift,pixelGrid)
   end
 end
 
+-- Still air sways evenly both ways; a wind direction leans downwind and gusts push further.
+local function windSway(wave,rendering)
+  local direction=rendering and rendering.windDirection or 0
+  return wave*(1-math.abs(direction))+direction*(1+0.45*wave)
+end
+
 local function drawShadow(width)
   for layer=4,1,-1 do
     love.graphics.setColor(0.13,0.15,0.16,0.018+(5-layer)*0.025)
@@ -663,7 +669,7 @@ function Nature:draw(x,groundY,selected,fitScale,rendering)
     local phase=self.seed*0.17+group.phase+index*0.41
     local breeze=math.sin(time*1.28+phase)
     local gust=math.sin(time*0.43+phase*1.61)*0.38
-    local bend=(breeze+gust)*strength*1.34*group.flex
+    local bend=windSway(breeze+gust,rendering)*strength*1.34*group.flex
     local lift=math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex
     if not rendering or (not rendering.windShader and not rendering.pixelWind) then
       drawFacets(group.facets)
@@ -678,12 +684,13 @@ function Nature:draw(x,groundY,selected,fitScale,rendering)
     if rendering and rendering.pixelWind then
       local wave=math.sin((rendering.elapsed or 0)*1.65+self.seed*0.17+index)
       local grid=rendering.pixelGrid or 3
-      local offset=wave*(rendering.windStrength or 0)*0.55
+      local offset=windSway(wave,rendering)*(rendering.windStrength or 0)*0.55
       love.graphics.translate(math.floor(offset/grid+0.5)*grid,0)
     elseif rendering and rendering.windShader then
       rendering.windShader:send("elapsed",rendering.elapsed or 0)
       rendering.windShader:send("strength",(rendering.windStrength or 0)*0.65)
       rendering.windShader:send("phase",self.seed*0.17+index)
+      rendering.windShader:send("direction",rendering.windDirection or 0)
       love.graphics.setShader(rendering.windShader)
     end
     drawFacets(group.facets)

@@ -505,6 +505,7 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
     rendering.windShader:send("elapsed", rendering.elapsed or 0)
     rendering.windShader:send("strength", rendering.windStrength or 0)
     rendering.windShader:send("phase", (self.seed % 997) / 71)
+    rendering.windShader:send("direction", rendering.windDirection or 0)
     love.graphics.setShader(rendering.windShader)
   end
   if rendering and rendering.pixelWind then
@@ -516,8 +517,10 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
     local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
     local grid = rendering.pixelGrid or 3
     local base, span = self.crownBottom, math.max(1, self.crownBottom - self.crownTop)
-    -- Sideways travel at the very top of the crown.
-    local lean = breeze * strength * 1.6
+    -- Sideways travel at the very top of the crown. Still air sways evenly both ways; a wind
+    -- direction leans the crown downwind, and gusts push it further rather than back.
+    local direction = rendering.windDirection or 0
+    local lean = (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6
     local flat = scratchPoints
     for _, canopy in ipairs(self.canopies) do
       for _, triangle in ipairs(canopy.triangles) do
