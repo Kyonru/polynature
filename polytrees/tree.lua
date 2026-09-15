@@ -2,6 +2,7 @@ local Options = require("polytrees.options")
 local Lighting = require("polytrees.lighting")
 local Meshes = require("polytrees.meshes")
 local Detail = require("polytrees.detail")
+local Materials = require("polytrees.materials")
 
 -- The light's share of a crown facet's shade, before its colour noise and underside shadow.
 local canopyLimit = {-0.48, 0.34}
@@ -609,14 +610,6 @@ local function drawSoftShadow(width)
   end
 end
 
--- Recolours the tree for a unit light direction. The renderer calls this whenever its light
--- differs from the one the tree was last lit by.
-function Tree:relight(lx, ly, lz)
-  for _, canopy in ipairs(self.canopies) do Lighting.relight(canopy.triangles, lx, ly, lz) end
-  Lighting.relight(self.wood, lx, ly, lz)
-  self.meshStale = true
-end
-
 -- The wood, then every crown in drawing order, placed in tree space.
 local function treeParts(tree)
   local parts = {{tree.wood, 0, 0}}
@@ -642,47 +635,45 @@ function Tree:triangleCount()
   return Meshes.triangles(treeParts(self))
 end
 
-function Tree:draw(x, groundY, selected, fitScale, rendering)
-  -- One mesh for the whole tree, built on first draw and recoloured after a relight.
-  if not self.mesh or self.meshStale then
-    self.mesh = Meshes.build(treeParts(self), self.mesh)
-    self.meshStale = false
-  end
+function Tree:draw(x, groundY, fitScale, rendering)
+  -- One mesh for the whole tree, built on first draw; the material lights it on the GPU.
+  if not self.mesh then self.mesh = Meshes.build(treeParts(self)) end
+  local material = rendering and rendering.material or Materials.default()
   love.graphics.push()
   love.graphics.translate(x, groundY)
   love.graphics.scale(self.scale * (fitScale or 1))
 
   if self.shadow then drawSoftShadow(31) end
 
-  -- Wind bends the mesh in the vertex shader, the same way in both render modes; pixel mode
-  -- only snaps the movement to its grid. The crown shears like a sheet of leaves: the bottom
-  -- of the crown stays put and everything above leans in proportion to its height, so the
-  -- branches inside bend with their clumps and the trunk below stands still.
-  local bend = rendering and rendering.bendShader
-  if bend then
-    local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
-    local phase = (self.seed % 997) / 71
-    local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
-    -- Still air sways evenly both ways; a wind direction leans the crown downwind, and gusts
-    -- push it further rather than back.
-    local direction = rendering.windDirection or 0
-    bend:send("lean", (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6)
-    bend:send("lift", 0)
-    bend:send("bendBase", self.canopyY + self.crownBottom)
-    bend:send("bendSpan", math.max(1, self.crownBottom - self.crownTop))
-    bend:send("ease", 0)
-    bend:send("grid", rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
-    love.graphics.setShader(bend)
+  if material then
+    -- Wind bends the mesh the same way in both render modes; pixel mode only snaps the movement
+    -- to its grid. The crown shears like a sheet of leaves: the bottom of the crown stays put
+    -- and everything above leans in proportion to its height, so the branches inside bend with
+    -- their clumps and the trunk below stands still.
+    local lean = 0
+    if rendering and rendering.wind then
+      local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
+      local phase = (self.seed % 997) / 71
+      local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
+      -- Still air sways evenly both ways; a wind direction leans the crown downwind, and gusts
+      -- push it further rather than back.
+      local direction = rendering.windDirection or 0
+      lean = (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6
+    end
+    local send = Materials.send
+    send(material, "windMode", 1)
+    send(material, "lean", lean)
+    send(material, "lift", 0)
+    send(material, "bendBase", self.canopyY + self.crownBottom)
+    send(material, "bendSpan", math.max(1, self.crownBottom - self.crownTop))
+    send(material, "ease", 0)
+    send(material, "grid", rendering and rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
+    love.graphics.setShader(material)
   end
   love.graphics.setColor(1, 1, 1, 1)
   if self.mesh then love.graphics.draw(self.mesh.mesh) end
   love.graphics.setShader()
 
-  if selected then
-    love.graphics.setColor(0.12, 0.44, 0.37, 0.9)
-    love.graphics.setLineWidth(1.5 / (self.scale * (fitScale or 1)))
-    love.graphics.circle("line", 0, -self.trunkHeight * 0.62, 67)
-  end
   love.graphics.pop()
 end
 

@@ -188,9 +188,23 @@ local hovered = nil
 local layout = {}
 local titleFont, labelFont, smallFont
 local captureRequested = os.getenv("TREES_CAPTURE") ~= nil
+-- TREES_SELECT selects an asset by its number on the page, for captures.
+local selectOnStart = tonumber(os.getenv("TREES_SELECT") or "")
 -- TREES_DETAIL starts at another detail, for captures; T cycles it.
 if os.getenv("TREES_DETAIL") then PolyTrees.setDetail(tonumber(os.getenv("TREES_DETAIL"))) end
 local detailSteps = {0.25, 0.5, 1, 1.5, 2}
+-- Post effect chains B cycles through; TREES_POST picks one by its label, for captures.
+local postChains = {
+  {label = "NONE"}, {label = "OUTLINE", "outline"}, {label = "PAINT", "paint"},
+  {label = "PAINT+OUTLINE", "paint", "outline"},
+}
+local postIndex = 1
+-- Themes G cycles through; TREES_THEME starts with one, for captures.
+local themeNames = {false, "spring", "autumn", "night", "desert"}
+local themeIndex = 1
+local activeTheme
+local post
+local sceneCanvas
 local captureQueued = false
 local captureFrames = 0
 local pixelMode = os.getenv("TREES_PIXEL") ~= nil
@@ -212,13 +226,15 @@ local function rebuildTrees()
     if kind=="tree" and preset.species then
       trees[index] = PolyTrees.new({
         seed = 1709 + index * 103 + seedOffset, name = preset.name, species = preset.species,
-        scale = preset.fixedScale or 0.88 + (index % 4) * 0.035,
+        scale = preset.fixedScale or 0.88 + (index % 4) * 0.035, theme = activeTheme,
       })
     elseif kind=="tree" then
       trees[index] = PolyTrees.new({
       seed = 1709 + index * 103 + seedOffset,
       name = preset.name,
-      color = preset.color,
+      -- Under a theme the preset's own colours step aside, so the theme shows.
+      color = not activeTheme and preset.color or nil,
+      theme = activeTheme,
       shape = preset.shape,
       width = preset.width,
       height = preset.height,
@@ -227,7 +243,7 @@ local function rebuildTrees()
       scale = preset.fixedScale or 0.88 + (index % 4) * 0.035,
       trunkHeight = preset.trunkHeight or 56 + index % 5 * 5,
       trunkWidth = preset.trunkWidth or 7 + index % 4,
-      trunkColor = preset.trunkColor,
+      trunkColor = not activeTheme and preset.trunkColor or nil,
       branches = preset.branches or 2 + index % 3,
       arrangement = preset.arrangement,
       lobeShape = preset.lobeShape,
@@ -240,6 +256,10 @@ local function rebuildTrees()
         if key ~= "kind" and key ~= "fixedScale" then options[key] = value end
       end
       options.seed = 1709 + index * 103 + seedOffset
+      if activeTheme then
+        options.theme = activeTheme
+        for _, key in ipairs({"color", "stemColor", "centerColor", "baseColor", "palette"}) do options[key] = nil end
+      end
       options.scale = preset.fixedScale or kind == "flower"
         and (1.10 + (index % 3) * 0.035)
         or (0.92 + (index % 3) * 0.04)
@@ -289,12 +309,26 @@ function love.load()
     pixelGrid = pixelScale,
   })
   applyLight()
-  -- TREES_COLOR=classic starts with the old white-and-black shading, for comparisons.
+  -- TREES_COLOR and TREES_SURFACE start with another colour style or surface, for captures.
   if os.getenv("TREES_COLOR") then PolyTrees.setColorStyle(os.getenv("TREES_COLOR")) end
+  if os.getenv("TREES_SURFACE") then renderer:setSurface(os.getenv("TREES_SURFACE")) end
+  for index, name in ipairs(themeNames) do
+    if name and name == os.getenv("TREES_THEME") then
+      themeIndex, activeTheme = index, PolyTrees.newTheme(name)
+      renderer:setTheme(activeTheme)
+    end
+  end
+  for index, chain in ipairs(postChains) do
+    if chain.label == (os.getenv("TREES_POST") or ""):upper() then
+      postIndex = index
+      post = index > 1 and PolyTrees.newPost(chain) or nil
+    end
+  end
   if renderer.shaderError then
     print("Wind shader unavailable: " .. renderer.shaderError)
   end
   rebuildTrees()
+  selected = selectOnStart
 end
 
 function love.resize()
@@ -352,7 +386,9 @@ function love.mousepressed(x, y, button)
         return
       end
     end
-    selected = treeAt(x, y)
+    -- Clicking the selected asset again, or empty space, clears the selection.
+    local hit = treeAt(x, y)
+    selected = hit ~= selected and hit or nil
   end
 end
 
@@ -386,7 +422,18 @@ function love.keypressed(key)
     PolyTrees.setDetail(nextDetail)
     rebuildTrees()
   elseif key == "c" then
-    PolyTrees.setColorStyle(PolyTrees.getColorStyle() == "rich" and "classic" or "rich")
+    local styles = {rich = "classic", classic = "toon", toon = "rich"}
+    PolyTrees.setColorStyle(styles[PolyTrees.getColorStyle()] or "rich")
+  elseif key == "g" then
+    themeIndex = themeIndex % #themeNames + 1
+    activeTheme = themeNames[themeIndex] and PolyTrees.newTheme(themeNames[themeIndex]) or nil
+    renderer:setTheme(activeTheme)
+    rebuildTrees()
+  elseif key == "b" then
+    postIndex = postIndex % #postChains + 1
+    post = postIndex > 1 and PolyTrees.newPost(postChains[postIndex]) or nil
+  elseif key == "o" then
+    renderer:setSurface(renderer:getSurface() == "plain" and "facets" or "plain")
   elseif key == "v" then
     seedSubject = seedSubject % #seedSubjects + 1
     refreshSeeds()
@@ -417,10 +464,11 @@ local function drawHeader(width)
   local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
   local wind = renderer.windEnabled
     and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
-  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  C color  ·  T detail  ·  S screenshot", 36, 59)
+  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  C color  ·  O surface  ·  B post  ·  G theme  ·  T detail  ·  S screenshot", 36, 59)
   love.graphics.setColor(0.12, 0.38, 0.30, 1)
-  local light = string.format("LIGHT %d°  ·  HEIGHT %.1f  ·  %s COLOR  ·  DETAIL %.2f  ·  %d TRIANGLES",
-    lightAngle, lightHeight, PolyTrees.getColorStyle():upper(), PolyTrees.getDetail(), pageTriangles)
+  local light = string.format("%s COLOR  ·  %s SURFACE  ·  %s POST  ·  %s THEME  ·  DETAIL %.2f  ·  %d TRIANGLES",
+    PolyTrees.getColorStyle():upper(), renderer:getSurface():upper(), postChains[postIndex].label,
+    (themeNames[themeIndex] or "no"):upper(), PolyTrees.getDetail(), pageTriangles)
   love.graphics.printf(rendererLabel .. "  ·  " .. wind .. "  ·  " .. light, 0, 31, width - 35, "right")
   pageRects={}
   local x=34
@@ -442,21 +490,47 @@ local function drawHeader(width)
   love.graphics.rectangle("fill", 34, 124, width - 68, 1)
 end
 
+-- The selected asset gets an outline in the gallery's green, the silhouette traced by the outline
+-- post effect: the asset is drawn alone into a transparent canvas the size of the current target,
+-- and the effect draws it back with its outline.
+local selectionPost, selectionCanvas
+local function drawSelected(tree, box, fitScale)
+  local target = love.graphics.getCanvas()
+  local width, height = love.graphics.getDimensions()
+  if target then width, height = target:getDimensions() end
+  if not selectionCanvas or selectionCanvas:getWidth() ~= width or selectionCanvas:getHeight() ~= height then
+    selectionCanvas = love.graphics.newCanvas(width, height)
+    selectionCanvas:setFilter("nearest", "nearest")
+  end
+  selectionPost = selectionPost or PolyTrees.newPost({{"outline", {outlineColor = {0.12, 0.44, 0.37, 1}}}})
+  selectionPost:setValue("outlineWidth", pixelMode and 1 or 2)
+  love.graphics.push("all")
+  love.graphics.setCanvas(selectionCanvas)
+  love.graphics.clear(0, 0, 0, 0)
+  renderer:draw(tree, box.x, box.groundY, {scale = fitScale})
+  love.graphics.pop()
+  love.graphics.push("all")
+  love.graphics.origin()
+  selectionPost:apply(selectionCanvas, 0, 0)
+  love.graphics.pop()
+end
+
 local function drawGallery()
   local visualHeights = {tree=145,bush=66,flower=104,rock=72,mineral=104}
   for index, tree in ipairs(trees) do
     local box = layout[index]
     local fitScale = math.min(1, box.height * 0.72 /
       ((visualHeights[tree.kind] or 145) * tree.scale))
-    if hovered == index then
-      love.graphics.setColor(1, 1, 1, 0.55)
+    if hovered == index and selected ~= index then
+      love.graphics.setColor(1, 1, 1, 0.3)
       love.graphics.rectangle("fill", box.left + 5, box.top + 4,
         box.width - 10, box.height - 8, 12, 12)
     end
-    renderer:draw(tree, box.x, box.groundY, {
-      selected = selected == index,
-      scale = fitScale,
-    })
+    if selected == index then
+      drawSelected(tree, box, fitScale)
+    else
+      renderer:draw(tree, box.x, box.groundY, {scale = fitScale})
+    end
   end
 end
 
@@ -465,21 +539,15 @@ local function drawInterface(width)
   for index, tree in ipairs(trees) do
     local box = layout[index]
     love.graphics.setFont(labelFont)
-    love.graphics.setColor(0.27, 0.30, 0.27, hovered == index and 0.95 or 0.58)
-    love.graphics.printf(string.format("%02d  %s", index, tree.name),
-      box.left, box.top + box.height - 22, box.width, "center")
-  end
-
-  if selected then
-    local tree = trees[selected]
-    love.graphics.setColor(0.08, 0.11, 0.10, 0.92)
-    love.graphics.rectangle("fill", width - 212, 23, 178, 48, 9, 9)
-    love.graphics.setColor(0.93, 0.95, 0.91, 1)
-    love.graphics.setFont(smallFont)
-    local detail = tree.kind == "tree" and (tree.trunkStyle .. " trunk") or tree.kind
-    love.graphics.printf(string.format("%s · %s\nseed %d",
-      tree.name, detail, tree.seed),
-      width - 202, 31, 158, "center")
+    if selected == index then
+      love.graphics.setColor(0.12, 0.44, 0.37, 1)
+      love.graphics.printf(string.format("%02d  %s  ·  seed %d", index, tree.name, tree.seed),
+        box.left, box.top + box.height - 22, box.width, "center")
+    else
+      love.graphics.setColor(0.27, 0.30, 0.27, hovered == index and 0.95 or 0.58)
+      love.graphics.printf(string.format("%02d  %s", index, tree.name),
+        box.left, box.top + box.height - 22, box.width, "center")
+    end
   end
 end
 
@@ -505,14 +573,30 @@ function love.draw()
     calculateLayout(width, height)
     ensurePixelCanvas(width, height)
     love.graphics.setCanvas(pixelCanvas)
-    love.graphics.clear(0.955, 0.948, 0.925, 1)
+    -- Transparent under a post effect, so it can find the assets' silhouettes.
+    if post then love.graphics.clear(0, 0, 0, 0) else love.graphics.clear(0.955, 0.948, 0.925, 1) end
     love.graphics.push()
     love.graphics.scale(1 / pixelScale)
     drawGallery()
     love.graphics.pop()
     love.graphics.setCanvas()
     love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.draw(pixelCanvas, 0, 0, 0, pixelScale, pixelScale)
+    if post then
+      post:apply(pixelCanvas, 0, 0, pixelScale, pixelScale)
+    else
+      love.graphics.draw(pixelCanvas, 0, 0, 0, pixelScale, pixelScale)
+    end
+    drawInterface(width)
+  elseif post then
+    calculateLayout(width, height)
+    if not sceneCanvas or sceneCanvas:getWidth() ~= width or sceneCanvas:getHeight() ~= height then
+      sceneCanvas = love.graphics.newCanvas(width, height)
+    end
+    love.graphics.setCanvas(sceneCanvas)
+    love.graphics.clear(0, 0, 0, 0)
+    drawGallery()
+    love.graphics.setCanvas()
+    post:apply(sceneCanvas, 0, 0)
     drawInterface(width)
   else
     drawScene(width, height)

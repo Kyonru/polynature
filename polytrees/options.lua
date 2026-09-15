@@ -1,5 +1,6 @@
 local Species = require("polytrees.species")
 local Detail = require("polytrees.detail")
+local Theme = require("polytrees.theme")
 
 local Options = {}
 
@@ -27,6 +28,7 @@ local optional = {
   lobeShape = true,
   species = true,
   detail = true,
+  theme = true,
   -- Branched crowns
   branchDepth = true,
   branchSpread = true,
@@ -75,11 +77,16 @@ function Options.normalize(input)
   assert(type(input) == "table", "tree options must be a table")
   local result = copyDefaults()
   -- A species fills in its settings for the seed first, so anything given explicitly wins.
-  local layers = {input}
+  -- Then a theme's colours, which win over the species' own; explicit options win over both.
+  local layers = {}
   if input.species ~= nil then
     assert(type(input.species) == "string", "species must be a string")
-    layers = {Species.options(input.species, input.seed or defaults.seed), input}
+    layers[#layers + 1] = Species.options(input.species, input.seed or defaults.seed)
   end
+  if input.theme ~= nil then
+    layers[#layers + 1] = Theme.treeOptions(Theme.new(input.theme), input.seed or defaults.seed)
+  end
+  layers[#layers + 1] = input
   for _, layer in ipairs(layers) do
     for key, value in pairs(layer) do
       assert(defaults[key] ~= nil or optional[key],

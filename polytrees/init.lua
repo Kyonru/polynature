@@ -5,6 +5,9 @@ local Nature = require("polytrees.nature")
 local Lighting = require("polytrees.lighting")
 local Species = require("polytrees.species")
 local Detail = require("polytrees.detail")
+local Materials = require("polytrees.materials")
+local Post = require("polytrees.post")
+local Theme = require("polytrees.theme")
 
 local PolyTrees = {
   VERSION = "0.2.0",
@@ -39,10 +42,22 @@ function PolyTrees.newMineral(options)
   return Nature.new("mineral", options)
 end
 
--- "rich" (the default) warms lit faces and cools shade; "classic" blends towards white and
--- black. Shared by every asset; renderers recolour what they draw after a change.
+-- The colour style renderers use unless given their own: "rich" (the default) warms lit faces
+-- and cools shade, "classic" blends towards white and black, "toon" lights in flat bands, or a
+-- style registered with PolyTrees.registerColorStyle.
 function PolyTrees.setColorStyle(style)
+  assert(Materials.colorStyles[style], "polytrees: unknown colour style " .. tostring(style))
   Lighting.setStyle(style)
+end
+
+-- A custom colour style or surface, as GLSL; see Materials.registerColorStyle and
+-- Materials.registerSurface in polytrees/materials.lua for what the code receives.
+function PolyTrees.registerColorStyle(name, spec)
+  Materials.registerColorStyle(name, spec)
+end
+
+function PolyTrees.registerSurface(name, spec)
+  Materials.registerSurface(name, spec)
 end
 
 function PolyTrees.getColorStyle()
@@ -64,6 +79,26 @@ end
 function PolyTrees.getDetail()
   return Detail.value
 end
+
+-- A chain of post effects to run over a canvas of drawn assets: names ("outline", "paint", or
+-- registered ones), or {name, {value = ...}} entries. Draw it with post:apply(canvas, x, y, sx, sy).
+function PolyTrees.newPost(chain)
+  return Post.new(chain)
+end
+
+-- A custom post effect; see Post.register in polytrees/post.lua for what the code receives.
+function PolyTrees.registerPost(name, spec)
+  Post.register(name, spec)
+end
+
+-- A theme: a preset name ("spring", "autumn", "night", "desert") or a table of palettes, light
+-- colours and a grade; see polytrees/theme.lua. Pass it as an asset's `theme` option for the asset's
+-- colours, and to renderer:setTheme for the light colours and grade.
+function PolyTrees.newTheme(spec)
+  return Theme.new(spec)
+end
+
+PolyTrees.themes = {"spring", "autumn", "night", "desert"}
 
 function PolyTrees.newRenderer(options)
   return Renderer.new(options)

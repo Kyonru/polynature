@@ -11,6 +11,10 @@ with soft shadows and plant wind animation—without image assets or dependencie
 - Trees, bushes, flowers, rocks, and mineral clusters from one renderer
 - Eight tree species (oak, birch, maple, willow, acacia, baobab, pine, cypress) that vary
   by seed within their kind, and branched crowns grown from a branch structure
+- Lighting on the GPU from any direction, free to animate, with rich, classic and toon colour
+  styles, facet outlines, and custom GLSL colour styles and surfaces
+- Post effects for a canvas of assets (silhouette outlines, oil paint, custom) and themes with
+  live colour grading
 - Ten tree-canopy silhouettes and three multi-crown arrangements, filled with large
   Delaunay facets shaded as planes lit from the upper left
 - Classic and forked trunks with triangulated, gap-free joints
@@ -88,6 +92,9 @@ Controls:
 - `V`: cycle the subject of the Seeds page, which shows one species or preset across 30 seeds
 - `C`: switch between rich (warm light, cool shade) and classic colour
 - `T`: cycle the detail (0.25 to 2) and see the page's triangle count in the header
+- `O`: switch the surface between plain and facet outlines
+- `B`: cycle post effects: none, outline, paint, paint and outline
+- `G`: cycle themes: none, spring, autumn, night, desert
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit
@@ -98,11 +105,17 @@ Controls:
 polytrees/
   init.lua              public API
   options.lua           defaults and validation
-  renderer.lua          animation, light and shader state
-  lighting.lua          facet normals and relighting for a light direction
+  renderer.lua          wind, light, colour style, surface and grade state
+  lighting.lua          facet normals, and the CPU reference for lighting
+  materials.lua         colour styles and surfaces spliced into the material shader
+  meshes.lua            facet meshes with per-vertex lighting data
+  post.lua              post effects over a canvas
+  theme.lua             themes and their presets
+  species.lua           tree species
+  detail.lua            the default detail
   nature.lua            bush, flower, rock, and mineral generators
   tree.lua              deterministic geometry and drawing
-  shaders/wind.glsl     bush and flower vertex shader
+  shaders/material.glsl wind, lighting and surface shader template
 docs/
   API.md                integration reference
   gallery.gif           generated visual overview
@@ -115,11 +128,9 @@ modules are internal organization and may evolve independently.
 
 ## Performance notes
 
-Assets are built once, when created, and drawn from meshes, so drawing is cheap: about 0.5 ms of
-CPU a frame for 80 assets and 17,000 triangles, at any `detail`. Building scales with triangles:
-an oak takes about 2 ms at detail 0.25, 14 ms at 1 and 45 ms at 2.
-
-Lighting is computed on the CPU. A still light costs nothing, but every time the light turns
-past the renderer's `relightAngle` (half a degree by default) all assets are recoloured, about
-12 ms for that same scene. A slowly moving sun averages out cheaply yet hitches on the frames
-that relight; see Lighting in [docs/API.md](docs/API.md) for measurements and ways around it.
+Assets are built once, when created, and drawn from meshes lit on the GPU, so drawing is cheap:
+about 0.6 ms of CPU a frame for 80 assets and 17,000 triangles, at any `detail`, and the same
+with the light moving every frame. Building scales with triangles: an oak takes about 2 ms at
+detail 0.25, 14 ms at 1 and 45 ms at 2. Meshes take 64 bytes a vertex, about 3.3 MB for that
+scene. Post effects cost per pixel of the canvas they run over; the oil-paint filter is the heavy
+one, and is best run over a low-resolution layer.

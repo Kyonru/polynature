@@ -40,7 +40,9 @@ Lighting.coolness = 0.6             -- how far shade shifts towards `cool`
 Lighting.saturation = 0.28          -- extra saturation for faces between light and shade
 
 function Lighting.setStyle(style)
-  assert(Lighting.styles[style], "polytrees: color style must be rich or classic")
+  -- Any registered style is valid; PolyTrees.setColorStyle checks the name. The CPU blend
+  -- below knows classic and rich, and treats any other style as rich.
+  assert(type(style) == "string", "polytrees: a color style is a name")
   if style ~= Lighting.style then
     Lighting.style = style
     Lighting.version = Lighting.version + 1

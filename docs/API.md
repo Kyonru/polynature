@@ -37,24 +37,31 @@ explicit alias that can make mixed nature-kit code easier to read.
 `newMineral(options)` create the other asset families. Supplying the same
 constructor, options, and seed always produces the same geometry.
 
-`PolyTrees.newRenderer(options)` creates independent wind-animation state and
-loads the bundled shader. One renderer can draw any number of trees.
+`PolyTrees.newRenderer(options)` creates independent drawing state (wind, light, colour style,
+surface, style values and grade) and compiles its material shader. One renderer can draw any
+number of assets.
 
 `PolyTrees.defaults()` returns a fresh copy of the default tree options.
 
-`renderer:draw(object, x, groundY, options)` draws any generated asset. Draw options are
-`scale` (additional scale multiplier) and `selected` (selection outline).
+`renderer:draw(object, x, groundY, options)` draws any generated asset. The one draw option is
+`scale`, an additional scale multiplier. Highlighting a selected asset is left to the application;
+the gallery outlines it with the `outline` post effect, drawing just that asset into a canvas.
 
-`renderer:update(dt)` advances wind time. The renderer also exposes
-`setWindEnabled`, `toggleWind`, `setWindStrength`, `setWindDirection`, `setLight`, `getLight`, and `setPixelMode`.
+`renderer:update(dt)` advances wind time. The renderer also exposes `setWindEnabled`, `toggleWind`,
+`setWindStrength`, `setWindDirection`, `setLight`, `getLight`, `setPixelMode`, `setColorStyle`,
+`getColorStyle`, `setSurface`, `getSurface`, `setStyleValue`, `getStyleValue`, `setGrade`,
+`setLightColors`, `setTheme`, and `getMaterial` (which returns the compiled shader, or nil and the
+compile error, also kept in `renderer.shaderError`).
 
 ### Drawing and bounds
 
 Each asset draws from meshes rather than one call per facet: a tree is a single mesh, and bushes,
-flowers, rocks and minerals one per part. Meshes are built the first time an asset is drawn,
-since they need a graphics context, and recoloured in place when the light or colour style
-changes. Wind bends tree crowns and flower stems in a vertex shader (`shaders/bend.glsl`), the
-same way in vector and pixel mode, which only snaps the movement to its grid.
+flowers, rocks and minerals one per part. Meshes are built the first time an asset is drawn, since
+they need a graphics context, and never change afterwards. Every vertex carries its facet's base
+colour, the direction the facet faces, its shade adjustments, a random value and which corner of
+its triangle it is, 64 bytes a vertex. One material shader (`shaders/material.glsl`) then moves
+the mesh for wind and lights it, so wind, light, colour style and grade are all shader uniforms
+and cost nothing to change. Pixel mode only snaps the wind's movement to its grid.
 
 `object:bounds()` returns left, top, right and bottom around the asset's base, at its own scale
 and before wind, so callers can skip drawing what is off screen. Multiply by the draw scale, and
@@ -72,42 +79,94 @@ gives fewer, bolder facets and costs less to build and draw, higher gives finer 
 
 ### Lighting
 
-Every facet of every asset keeps a base colour and a surface direction, and is coloured by how
+Every facet of every asset keeps a base colour and a direction, and is coloured on the GPU by how
 squarely it faces the renderer's light. `renderer:setLight(x, y, z)` sets where the light comes
 from, in screen space: x to the right, y down, z towards the viewer; only the direction counts.
 The default, about `(-0.55, -0.62, 0.56)`, is up and to the left, in front of the scene. A light
-with a negative z sits behind the scene and leaves the front faces dim.
+with a negative z sits behind the scene and leaves the front faces dim. The light is free to move
+every frame: nothing is rebuilt or re-uploaded.
 
 Tree crowns are lit from their real facet geometry. Trunks, bushes, flowers, rocks and minerals
-are shaded by hand; each hand-picked tone is turned into a tilt towards the default light, so
-under the default light they look exactly as authored and under any other their bright and dark
-sides turn with it. An asset is recoloured when it is drawn with a light that has turned more than the renderer's
-`relightAngle` (half a degree by default) from the direction it was last lit by, or after the
-colour style changes. Assets drawn with `object:draw` directly keep the default lighting.
+were shaded by hand; each of those facets leans outwards from the middle of its part, like a dome,
+and tilts by its hand-picked tone, so under the default light it looks exactly as authored and
+under any other its bright and dark sides turn with the light. `polytrees/lighting.lua` keeps the
+same maths on the CPU, used to set facets up and as the reference the shader is checked against.
 
-**Relighting is not free.** Lighting is worked out on the CPU: a relight recomputes every facet's
-colour and re-uploads the mesh colours, so its cost follows the triangle count. A still light
-costs nothing, which suits most scenes. A moving light costs one relight each time it turns past
-`relightAngle`. On the benchmark scene of 80 assets and about 17,000 triangles, measured on an
-Apple Silicon Mac:
+### Colour styles and surfaces
 
-| Light movement | Average frame cost | Frames that relight |
-| --- | --- | --- |
-| Still | about 0.5 ms (drawing only) | none |
-| 0.02° a frame (a very slow sun) | about 0.9 ms | 12 to 13 ms |
-| 0.1° a frame (one turn a minute) | about 2.3 ms | 12 to 14 ms |
-| 3° a frame (a fast sweep) | about 12.7 ms | every frame |
+A colour style decides how light and shade change a colour. `"rich"`, the default, leans lit faces
+towards a warm light and darkens shaded ones towards a cool shadow rather than grey, keeping
+mid-tones saturated; `"classic"` blends towards white and black; `"toon"` is rich colour in flat
+bands (`toonBands`, 3 by default). `PolyTrees.setColorStyle(style)` sets the style renderers use
+unless given their own with the `colorStyle` option or `renderer:setColorStyle`.
 
-A slow sun therefore averages out cheaply but still hitches on the frames that relight. For a
-light that animates continuously, lower `detail`, raise `relightAngle`, or relight fewer assets
-(for example only those on screen).
+A surface decides what a lit pixel finally looks like. `"plain"` is the lit colour; `"facets"`
+draws a line along every facet edge, `outlineWidth` screen pixels wide in `outlineColor`, fading
+out on facets too small on screen to hold one. Set it with the `surface` option or
+`renderer:setSurface`.
 
-`PolyTrees.setColorStyle(style)` chooses how light and shade change a colour. `"rich"`, the
-default, leans lit faces towards a warm light and darkens shaded faces towards a cool shadow
-rather than grey, keeping mid-tones saturated. `"classic"` blends towards white and black. The
-style is shared by every asset, and renderers recolour whatever they draw after a change;
-`PolyTrees.getColorStyle()` returns it. The warm and cool colours and their strengths are fields
-of `polytrees/lighting.lua` (`warm`, `cool`, `warmth`, `shadowDepth`, `coolness`, `saturation`).
+Style values are the uniforms styles and surfaces read: `toonBands`, `outlineColor`,
+`outlineWidth`, the light colours `warm`, `cool`, `warmth`, `shadowDepth`, `coolness` and
+`saturation`, and anything a custom style declares. Set them with the `styleValues` option or
+`renderer:setStyleValue(name, value)`; `renderer:setLightColors{warm =, cool =, ...}` sets the
+light colours together.
+
+### Custom colour styles and surfaces
+
+`PolyTrees.registerColorStyle(name, spec)` adds a colour style: the GLSL body of
+`vec3 styleColor(vec3 base, float amount)`, as a string or `{body = "...", declarations =
+"uniform float myValue;"}`. `amount` runs from -1 (fully shaded) to 1 (fully lit), and the light
+colours above are available. `PolyTrees.registerSurface(name, spec)` adds a surface: the body of
+`vec4 surface(vec4 lit, vec3 corner, vec4 shade, vec2 screen)`, where `lit` is the lit colour,
+`corner` how near the pixel is to each edge of its triangle (0 on an edge, above 1 for edges
+inside a split polygon), `shade.w` a random value per facet and `screen` the pixel position.
+Registering an existing name replaces it, and renderers pick up the change on their next draw.
+
+```lua
+PolyTrees.registerSurface("stipple", {
+  declarations = "uniform float dots;",
+  body = [[
+    float d = fract(sin(dot(floor(screen / dots), vec2(12.9898, 78.233))) * 43758.5453);
+    return vec4(lit.rgb * (0.85 + 0.15 * step(0.5, d)), lit.a);
+  ]],
+})
+renderer:setSurface("stipple")
+renderer:setStyleValue("dots", 2)
+```
+
+### Post effects
+
+Post effects run over a canvas of drawn assets. `PolyTrees.newPost(chain)` builds a chain from
+effect names or `{name, {value = ...}}` entries, and `post:apply(canvas, x, y, sx, sy)` runs it and
+draws the result into the current target. Draw the assets into a canvas cleared to transparent so
+effects can find their silhouettes. Built in: `"outline"`, a line around every solid silhouette
+(`outlineColor`, `outlineWidth` in texels; pixels under half coverage, such as soft shadows, are
+ignored), and `"paint"`, an oil-paint Kuwahara filter (`paintRadius` 1 to 4 texels, `paintGrain`)
+that keeps every pixel's coverage, so silhouettes stay put. `post:setValue(name, value)` changes a
+value on every effect that has it. `PolyTrees.registerPost(name, {body =, declarations =,
+values =})` adds an effect: the body of `vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)`
+with `texelSize` available and premultiplied colours.
+
+```lua
+local post = PolyTrees.newPost({{"paint", {paintRadius = 2}}, "outline"})
+love.graphics.setCanvas(layer); love.graphics.clear(0, 0, 0, 0)
+-- draw assets with the renderer
+love.graphics.setCanvas()
+post:apply(layer, 0, 0)
+```
+
+### Themes and colour grading
+
+A theme holds a scene's colours: palettes for `foliage`, `bark`, `stone`, `blooms`, `bloomCenters`
+and `crystals`, light colours `warm` and `cool`, and a `grade`. `PolyTrees.newTheme(spec)` takes a
+preset name (`PolyTrees.themes`: `spring`, `autumn`, `night`, `desert`) or a table; every part is
+optional. Give it to assets as their `theme` option, and they pick their colours from its palettes
+by seed; a theme wins over a species' own colours, and explicit colour options win over the theme.
+Give it to a renderer with `renderer:setTheme(theme)` for its light colours and grade.
+
+`renderer:setGrade{saturation =, brightness =, tint = {r, g, b}, tintAmount =}` grades everything
+the renderer draws, live: saturation and brightness multiply, and colours lean towards a tinted grey
+by `tintAmount`. Missing fields go back to no change, so `renderer:setGrade()` clears it.
 
 ## Tree options
 
@@ -181,12 +240,13 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | `windEnabled` | `true` | Enables canopy movement |
 | `windStrength` | `3.2` | Wind amplitude, clamped from 0 to 12 |
 | `light` | `{x = -0.55, y = -0.62, z = 0.56}` | Direction the light comes from, as `{x, y, z}` or `{x =, y =, z =}`; see Lighting |
-| `relightAngle` | `0.5` | Degrees the light must turn before assets are recoloured; see Lighting |
 | `windDirection` | `0` | -1 to 1: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further |
-| `pixelMode` | `false` | Snaps wind movement to `pixelGrid`; tree crowns move the same way in both modes, bushes and flowers use the shader outside pixel mode |
+| `colorStyle` | follows `PolyTrees.setColorStyle` | `rich`, `classic`, `toon`, or a registered style |
+| `surface` | `"plain"` | `plain`, `facets`, or a registered surface |
+| `styleValues` | built-in defaults | Values for style and surface uniforms, such as `toonBands` or `outlineColor` |
+| `pixelMode` | `false` | Snaps wind movement to `pixelGrid`; bush lobes step by whole pixels instead of swaying |
 | `pixelGrid` | `3` | Snap interval for pixel-mode wind |
-| `shaderPath` | bundled path | Override for unusual project layouts |
-| `bendShaderPath` | bundled path | Override for the bend shader, as `shaderPath` |
+| `shaderPath` | bundled path | Path to `material.glsl`, for unusual project layouts |
 
 Pixel canvas creation is intentionally left to the host application because it
 usually applies to an entire scene or layer. The gallery's `main.lua` shows a

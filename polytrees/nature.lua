@@ -1,6 +1,8 @@
 local Lighting = require("polytrees.lighting")
 local Meshes = require("polytrees.meshes")
 local Detail = require("polytrees.detail")
+local Materials = require("polytrees.materials")
+local Theme = require("polytrees.theme")
 
 local Nature = {}
 Nature.__index = Nature
@@ -57,8 +59,14 @@ local function normalize(kind, input)
   for key,value in pairs(base) do
     result[key]=type(value)=="table" and copyColor(value,key) or value
   end
+  -- A theme's colours come first, so explicit options still win.
+  if input.theme~=nil then
+    for key,value in pairs(Theme.natureOptions(kind,Theme.new(input.theme),input.seed or base.seed)) do
+      result[key]=value
+    end
+  end
   for key,value in pairs(input) do
-    assert(base[key]~=nil or key=="detail", "unknown "..kind.." option: "..tostring(key))
+    assert(base[key]~=nil or key=="detail" or key=="theme", "unknown "..kind.." option: "..tostring(key))
     result[key]=value
   end
   result.detail=Detail.resolve(input.detail)
@@ -781,22 +789,14 @@ end
 
 -- Recolours every facet for a unit light direction. The renderer calls this whenever its light
 -- differs from the one the asset was last lit by.
-function Nature:relight(lx,ly,lz)
-  Lighting.relight(self.static,lx,ly,lz)
-  for _,group in ipairs(self.animated) do Lighting.relight(group.facets,lx,ly,lz) end
-  for _,group in ipairs(self.flexible) do Lighting.relight(group.facets,lx,ly,lz) end
-  for _,group in ipairs(self.rigidGroups) do Lighting.relight(group.facets,lx,ly,lz) end
-  self.meshStale=true
-end
-
--- A mesh for the static facets and one per group, so the asset draws in a few calls. Built on
--- first draw and recoloured after a relight.
-function Nature:refreshMeshes()
-  self.staticMesh=Meshes.build({{self.static}},self.staticMesh)
-  for _,group in ipairs(self.rigidGroups) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
-  for _,group in ipairs(self.flexible) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
-  for _,group in ipairs(self.animated) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
-  self.meshesBuilt,self.meshStale=true,false
+-- A mesh for the static facets and one per group, built on first draw; the material lights them
+-- on the GPU, so they never change afterwards.
+function Nature:buildMeshes()
+  self.staticMesh=Meshes.build({{self.static}})
+  for _,list in ipairs({self.rigidGroups,self.flexible,self.animated}) do
+    for _,group in ipairs(list) do group.mesh=Meshes.build({{group.facets}}) end
+  end
+  self.meshesBuilt=true
 end
 
 -- How many triangles the asset draws.
@@ -836,19 +836,28 @@ local function drawShadow(width)
   end
 end
 
-function Nature:draw(x,groundY,selected,fitScale,rendering)
-  if not self.meshesBuilt or self.meshStale then self:refreshMeshes() end
+function Nature:draw(x,groundY,fitScale,rendering)
+  if not self.meshesBuilt then self:buildMeshes() end
+  local material=rendering and rendering.material or Materials.default()
+  local send=Materials.send
+  local wind=rendering and rendering.wind
   love.graphics.push()
   love.graphics.translate(x,groundY)
   local totalScale=self.scale*(fitScale or 1)
   love.graphics.scale(totalScale)
   if self.shadow then drawShadow(self.shadowWidth) end
+  if material then
+    love.graphics.setShader(material)
+    send(material,"windMode",0)
+  end
   love.graphics.setColor(1,1,1,1)
   if self.staticMesh then love.graphics.draw(self.staticMesh.mesh) end
   for _,group in ipairs(self.rigidGroups) do
     love.graphics.setColor(1,1,1,1)
     if group.mesh then love.graphics.draw(group.mesh.mesh) end
     if group.edgeWidth>0 then
+      -- Facet lines are plain lines, drawn without the material.
+      love.graphics.setShader()
       love.graphics.setLineWidth(group.edgeWidth/totalScale)
       love.graphics.setLineJoin("bevel")
       love.graphics.setColor(group.edgeColor)
@@ -857,55 +866,56 @@ function Nature:draw(x,groundY,selected,fitScale,rendering)
         (group.edgeColor[4] or 1)*0.48)
       love.graphics.setLineWidth(group.edgeWidth*0.82/totalScale)
       for index=2,#group.edges do love.graphics.line(group.edges[index]) end
+      if material then love.graphics.setShader(material) end
     end
   end
-  -- Flower stems stay rooted and bend more with height, easing into the bend; the shader moves
+  -- Flower stems stay rooted and bend more with height, easing into the bend; the material moves
   -- the whole stem, leaves and bloom together. Pixel mode snaps the movement to its grid.
-  local bend=rendering and rendering.bendShader
   love.graphics.setColor(1,1,1,1)
   for index,group in ipairs(self.flexible) do
-    if bend then
-      local time=rendering.elapsed or 0
-      local strength=rendering.windStrength or 0
-      local phase=self.seed*0.17+group.phase+index*0.41
-      local breeze=math.sin(time*1.28+phase)
-      local gust=math.sin(time*0.43+phase*1.61)*0.38
-      bend:send("lean",windSway(breeze+gust,rendering)*strength*1.34*group.flex)
-      bend:send("lift",math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex)
-      bend:send("bendBase",0)
-      bend:send("bendSpan",group.height)
-      bend:send("ease",1)
-      bend:send("grid",rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
-      love.graphics.setShader(bend)
+    if material then
+      if wind then
+        local time=rendering.elapsed or 0
+        local strength=rendering.windStrength or 0
+        local phase=self.seed*0.17+group.phase+index*0.41
+        local breeze=math.sin(time*1.28+phase)
+        local gust=math.sin(time*0.43+phase*1.61)*0.38
+        send(material,"windMode",1)
+        send(material,"lean",windSway(breeze+gust,rendering)*strength*1.34*group.flex)
+        send(material,"lift",math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex)
+        send(material,"bendBase",0)
+        send(material,"bendSpan",group.height)
+        send(material,"ease",1)
+        send(material,"grid",rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
+      else
+        send(material,"windMode",0)
+      end
     end
     if group.mesh then love.graphics.draw(group.mesh.mesh) end
-    love.graphics.setShader()
   end
+  -- Bush lobes sway as whole masses: in pixel mode they step sideways by whole pixels, otherwise
+  -- the material sways their foliage, more towards the top.
   for index,group in ipairs(self.animated) do
     love.graphics.push()
     love.graphics.translate(group.x,group.y)
+    if material then send(material,"windMode",0) end
     if rendering and rendering.pixelWind then
       local wave=math.sin((rendering.elapsed or 0)*1.65+self.seed*0.17+index)
       local grid=rendering.pixelGrid or 3
       local offset=windSway(wave,rendering)*(rendering.windStrength or 0)*0.55
       love.graphics.translate(math.floor(offset/grid+0.5)*grid,0)
-    elseif rendering and rendering.windShader then
-      rendering.windShader:send("elapsed",rendering.elapsed or 0)
-      rendering.windShader:send("strength",(rendering.windStrength or 0)*0.65)
-      rendering.windShader:send("phase",self.seed*0.17+index)
-      rendering.windShader:send("direction",rendering.windDirection or 0)
-      love.graphics.setShader(rendering.windShader)
+    elseif wind and material then
+      send(material,"windMode",2)
+      send(material,"elapsed",rendering.elapsed or 0)
+      send(material,"strength",(rendering.windStrength or 0)*0.65)
+      send(material,"phase",self.seed*0.17+index)
+      send(material,"direction",rendering.windDirection or 0)
     end
     love.graphics.setColor(1,1,1,1)
     if group.mesh then love.graphics.draw(group.mesh.mesh) end
-    love.graphics.setShader()
     love.graphics.pop()
   end
-  if selected then
-    love.graphics.setColor(0.12,0.44,0.37,0.9)
-    love.graphics.setLineWidth(1.5/totalScale)
-    love.graphics.circle("line",0,self.selectY,self.selectRadius)
-  end
+  love.graphics.setShader()
   love.graphics.pop()
 end
 
