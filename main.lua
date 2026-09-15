@@ -1,3 +1,11 @@
+-- `love trees --scene` runs the example scene in examples/scene.lua instead of the gallery.
+for _, value in ipairs(arg or {}) do
+  if value == "--scene" then
+    require("examples.scene")
+    return
+  end
+end
+
 local PolyTrees = require("polytrees")
 
 local overview = {
@@ -269,6 +277,8 @@ local timeIndex = 1
 -- Occlusion U steps through; TREES_OCCLUSION sets it, for captures.
 local occlusionSteps = {{name = "Off", value = 0}, {name = "Soft", value = 0.5}, {name = "Strong", value = 1}}
 local occlusionIndex = 1
+-- A short message in the footer, such as where an exported sheet was saved.
+local notice, noticeTime = nil, 0
 -- H cycles shadows: none, each asset's soft ground shadow, or cast shadows laid out from the light.
 -- TREES_SHADOWS=soft or cast starts with one, for captures.
 local shadowModes = {"none", "soft", "cast"}
@@ -565,6 +575,17 @@ local controls = {
     snowIndex = stepIndex(snowIndex, #snowSteps, direction)
     renderer:setSnow(snowSteps[snowIndex])
   end},
+  {key = "e", label = "Export sheet", action = true, step = function()
+    if #trees == 0 then
+      notice, noticeTime = "This page has no assets to export", 4
+      return
+    end
+    local sheet = PolyTrees.newSheet({assets = trees, renderer = renderer, padding = 6})
+    local name = "polytrees-" .. pages[currentPage].name:lower():gsub("[^%w]+", "-") .. "-sheet"
+    sheet:save(name .. ".png")
+    love.filesystem.write(name .. ".json", sheet:describe())
+    notice, noticeTime = "Saved " .. name .. ".png and .json to " .. love.filesystem.getSaveDirectory(), 6
+  end},
   {key = "space", label = "Regenerate", hint = "Space", action = true,
     step = function() seedOffset = seedOffset + 10000; rebuildTrees() end},
   {key = "s", label = "Screenshot", action = true,
@@ -718,6 +739,7 @@ end
 
 function love.update(dt)
   renderer:update(dt)
+  noticeTime = math.max(0, noticeTime - dt)
   if seasons[seasonIndex].cycle then renderer:setSeason(renderer:getSeason() + dt * 0.04) end
   if times[timeIndex].cycle then renderer:setTimeOfDay(renderer:getTimeOfDay() + dt * 0.03) end
   -- The backdrop takes on the sky's colour, softened so the interface stays readable.
@@ -954,6 +976,11 @@ local function drawInterface(width, height)
   end
   love.graphics.setFont(smallFont)
   love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)
+  if notice and noticeTime > 0 then
+    love.graphics.setColor(accent[1], accent[2], accent[3], math.min(1, noticeTime))
+    love.graphics.printf(notice, 0, height - 46, width - 34, "right")
+    love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)
+  end
   love.graphics.print("Click an asset to select it  ·  hover to push plants, right-click to burst  ·  "
     .. "right-click a setting to step back  ·  , . turn the light  ·  - / = light height  ·  V seeds subject  ·  Esc quit", 34, height - 26)
 end

@@ -10,9 +10,10 @@ local Post = require("polytrees.post")
 local Theme = require("polytrees.theme")
 local Scatter = require("polytrees.scatter")
 local Batch = require("polytrees.batch")
+local Sheet = require("polytrees.sheet")
 
 local PolyTrees = {
-  VERSION = "0.2.0",
+  VERSION = "0.3.0",
   shapes = Options.shapes,
   arrangements = Options.arrangements,
   trunkStyles = Options.trunkStyles,
@@ -148,6 +149,12 @@ PolyTrees.biomes = Scatter.list
 -- Call it again after changing the scene's entries.
 function PolyTrees.batchScene(scene, options)
   return Batch.build(scene, options)
+end
+
+-- Renders assets into a sprite sheet: {image, canvas, frames, cellWidth, cellHeight}, with
+-- sheet:save(filename), sheet:quads(image) and sheet:describe() for JSON. See polytrees/sheet.lua.
+function PolyTrees.newSheet(options)
+  return Sheet.new(options)
 end
 
 function PolyTrees.newRenderer(options)

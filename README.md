@@ -34,6 +34,7 @@ with soft shadows and plant wind animation—without image assets or dependencie
 - Angular rock piles with optional outer and interior facet lines
 - Grid-snapped foliage movement for pixel-art rendering
 - Configurable color, proportions, facet density, branches, and scale
+- Batched scenes that draw thousands of assets in a few calls, and sprite-sheet export
 - Small public API with validated options and no external dependencies
 
 ## Quick start
@@ -84,9 +85,9 @@ family.
 
 ## Gallery example
 
-Run the paged nature-kit example from the parent directory. Its six pages show
-an overview plus 24 variations each for trees, bushes, flowers, rocks, and
-minerals:
+Run the paged nature-kit example from the parent directory. Its pages show an
+overview, 24 variations each of trees, species, bushes, flowers, rocks, minerals and
+undergrowth, trees at four ages, every biome as a scene, and one subject across 30 seeds:
 
 ```sh
 /Applications/love.app/Contents/MacOS/love trees
@@ -118,7 +119,29 @@ right-click to step back.
 - `Y`: cycle the time of day (off, dawn, sunrise, noon, sunset, dusk, night, or a running day); `U`: occlusion
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
+- `E`: export the page's assets as a sprite sheet (PNG and JSON) to the save directory
 - `Escape`: quit
+
+## Example scene
+
+`examples/scene.lua` uses the kit the way a game would: a 6,000-wide forest scattered and batched,
+a walker who pushes the grass aside, a camera that culls what is off screen, and a running day.
+Walk with `A` / `D`, burst with `Space`, and change the biome, season and time with `B`, `N` and `T`:
+
+```sh
+/Applications/love.app/Contents/MacOS/love trees --scene
+```
+
+A scene in a few lines:
+
+```lua
+local scene = PolyTrees.scatter({biome = "forest", width = 4000, height = 90, seed = 3, batch = "static"})
+
+function love.draw()
+  love.graphics.translate(-cameraX, 420)
+  renderer:drawScene(scene, {shadows = "cast", cull = {x = cameraX, y = -420, width = 1280, height = 800}})
+end
+```
 
 ## Project layout
 
@@ -135,6 +158,9 @@ polytrees/
   scatter.lua           biomes and seeded scenes
   daylight.lua          time-of-day keyframes
   batch.lua             scene batches in shared meshes
+  sheet.lua             sprite sheets
+examples/
+  scene.lua             example scene: love trees --scene
   species.lua           tree species
   detail.lua            the default detail
   nature.lua            bush, flower, rock, and mineral generators

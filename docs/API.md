@@ -34,8 +34,14 @@ end
 explicit alias that can make mixed nature-kit code easier to read.
 
 `PolyTrees.newBush(options)`, `newFlower(options)`, `newRock(options)`, and
-`newMineral(options)` create the other asset families. Supplying the same
+`newMineral(options)` create the other asset families, and `newGrass`, `newFern`, `newMushroom`,
+`newLog`, `newCactus` and `newGroundCover` the undergrowth. Supplying the same
 constructor, options, and seed always produces the same geometry.
+
+`PolyTrees.scatter(options)` fills an area with assets from a biome, `registerBiome(name, spec)`
+adds a biome and `PolyTrees.biomes` lists them; `batchScene(scene, options)` merges a scene into
+shared meshes (see [Scenes and biomes](#scenes-and-biomes)). `PolyTrees.newSheet(options)` renders
+assets into a sprite sheet (see [Sprite sheets](#sprite-sheets)).
 
 `PolyTrees.newRenderer(options)` creates independent drawing state (wind, light, colour style,
 surface, style values and grade) and compiles its material shader. One renderer can draw any
@@ -44,15 +50,18 @@ number of assets.
 `PolyTrees.defaults()` returns a fresh copy of the default tree options.
 
 `renderer:draw(object, x, groundY, options)` draws any generated asset. Draw options are `scale`,
-an additional scale multiplier, and `shadow = false`, which leaves out the asset's own soft ground
-shadow (for example when drawing cast shadows instead). Highlighting a selected asset is left to the application;
+an additional scale multiplier; `shadow = false`, which leaves out the asset's own soft ground
+shadow (for example when drawing cast shadows instead); and `phase`, an offset for the wind's
+timing, so one asset drawn in several places does not sway in step. Highlighting a selected asset is left to the application;
 the gallery outlines it with the `outline` post effect, drawing just that asset into a canvas.
 
 `renderer:update(dt)` advances wind time. The renderer also exposes `setWindEnabled`, `toggleWind`,
 `setWindStrength`, `setWindDirection`, `setLight`, `getLight`, `setPixelMode`, `setColorStyle`,
 `getColorStyle`, `setSurface`, `getSurface`, `setStyleValue`, `getStyleValue`, `setGrade`,
-`setLightColors`, `setTheme`, `getWindDirection`, `beginShadows`, `drawShadow`, `endShadows`, and `getMaterial` (which returns the compiled shader, or nil and the
-compile error, also kept in `renderer.shaderError`).
+`setLightColors`, `setTheme`, `getWindDirection`, `beginShadows`, `drawShadow`, `endShadows`,
+`drawScene`, `setSeason`, `getSeason`, `setSnow`, `getSnow`, `setTimeOfDay`, `getTimeOfDay`,
+`getSkyColor`, `setOcclusion`, `getOcclusion`, `setPushers`, `addImpulse`, and `getMaterial` (which
+returns the compiled shader, or nil and the compile error, also kept in `renderer.shaderError`).
 
 ### Drawing and bounds
 
@@ -60,7 +69,8 @@ Each asset draws from meshes rather than one call per facet: a tree is a single 
 flowers, rocks and minerals one per part. Meshes are built the first time an asset is drawn, since
 they need a graphics context, and never change afterwards. Every vertex carries its facet's base
 colour, the direction the facet faces, its shade adjustments, a random value and which corner of
-its triangle it is, and its height above the ground in top view: 68 bytes a vertex. One material shader (`shaders/material.glsl`) then moves
+its triangle it is, its height above the ground in top view, and what it is made of, for seasons:
+72 bytes a vertex. One material shader (`shaders/material.glsl`) then moves
 the mesh for wind and lights it, so wind, light, colour style and grade are all shader uniforms
 and cost nothing to change. Pixel mode only snaps the wind's movement to its grid.
 
@@ -248,6 +258,35 @@ in `polytrees/daylight.lua`.
 Occlusion darkens each asset towards its base, as if the ground and the asset's own mass shaded its
 lower parts: from the side by height above the ground, from above by each facet's height. It grounds
 assets in a scene, especially at low detail.
+
+### Sprite sheets
+
+For engines and workflows that want pictures rather than live meshes, `PolyTrees.newSheet` renders
+assets into one image, in the renderer's current light, style, theme, season and time of day:
+
+```lua
+local sheet = PolyTrees.newSheet({assets = {oak, pine, rock}, renderer = renderer, frames = 4, frameTime = 0.15})
+sheet:save("nature.png")                       -- a PNG in the save directory; returns its path
+love.filesystem.write("nature.json", sheet:describe())
+local image = love.graphics.newImage(sheet.image)
+local quads = sheet:quads(image)
+-- sheet.frames[i] = {asset, frame, name, x, y, width, height, originX, originY}
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `assets` | required | The assets to render |
+| `renderer` | a default renderer | Light, style, theme, season, snow, time of day and wind |
+| `frames` | `1` | Wind frames per asset, `frameTime` (0.1) seconds apart from `startTime` (0) |
+| `columns` | square, or one row per asset | Cells per row |
+| `padding` | `4` | Pixels inside each cell |
+| `scale` | `1` | Scale of every asset |
+| `shadow` | `false` | Whether to include each asset's soft ground shadow |
+| `pixelScale` | `1` | Render each cell this many times smaller and scale it back up without smoothing |
+
+Every cell is as big as the largest asset (with room for sway when there are several frames), and each
+frame's `originX`, `originY` is where the asset's base (from above, its middle) sits in the cell, so
+sprites drawn at their origin line up with live assets. Wind frames are snapshots, not a seamless loop.
 
 ### Interaction
 
