@@ -1052,6 +1052,8 @@ function Nature:draw(x,groundY,fitScale,rendering)
   local material=rendering and rendering.material or Materials.default()
   local send=Materials.send
   local wind=rendering and rendering.wind
+  -- The wind's timing: the asset's seed, shifted by the draw's phase so copies sway apart.
+  local seed=self.seed+(rendering and rendering.phase or 0)
   love.graphics.push()
   love.graphics.translate(x,groundY)
   local totalScale=self.scale*(fitScale or 1)
@@ -1065,7 +1067,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
     if self.view=="top" then
       -- Seen from above, plants sway along the wind by their height; stone stays still.
       local leanX,leanY=0,0
-      if self.kind=="bush" or self.kind=="flower" then leanX,leanY=Materials.topLean(rendering,self.seed) end
+      if self.kind=="bush" or self.kind=="flower" then leanX,leanY=Materials.topLean(rendering,seed) end
       send(material,"windMode",(leanX~=0 or leanY~=0) and 3 or 0)
       send(material,"topLean",{leanX,leanY})
       send(material,"heightSpan",self.maxHeight)
@@ -1103,7 +1105,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
       if wind then
         local time=rendering.elapsed or 0
         local strength=rendering.windStrength or 0
-        local phase=self.seed*0.17+group.phase+index*0.41
+        local phase=seed*0.17+group.phase+index*0.41
         local breeze=math.sin(time*1.28+phase)
         local gust=math.sin(time*0.43+phase*1.61)*0.38
         send(material,"windMode",1)
@@ -1130,7 +1132,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
       send(material,"groundOffset",group.y)
     end
     if rendering and rendering.pixelWind then
-      local wave=math.sin((rendering.elapsed or 0)*1.65+self.seed*0.17+index)
+      local wave=math.sin((rendering.elapsed or 0)*1.65+seed*0.17+index)
       local grid=rendering.pixelGrid or 3
       local offset=windSway(wave,rendering)*(rendering.windStrength or 0)*0.55
       love.graphics.translate(math.floor(offset/grid+0.5)*grid,0)
@@ -1138,7 +1140,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
       send(material,"windMode",2)
       send(material,"elapsed",rendering.elapsed or 0)
       send(material,"strength",(rendering.windStrength or 0)*0.65)
-      send(material,"phase",self.seed*0.17+index)
+      send(material,"phase",seed*0.17+index)
       send(material,"direction",rendering.windDirection or 0)
     end
     love.graphics.setColor(1,1,1,1)

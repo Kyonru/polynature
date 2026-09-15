@@ -160,8 +160,9 @@ function Renderer:setTheme(theme)
   self.theme = theme.isTheme and theme or nil
 end
 
-local function rendering(self, material, softShadow, shadowPass)
+local function rendering(self, material, softShadow, shadowPass, phase)
   return {
+    phase = phase,
     material = material,
     wind = self.windEnabled,
     pixelWind = self.windEnabled and self.pixelMode,
@@ -175,15 +176,52 @@ local function rendering(self, material, softShadow, shadowPass)
   }
 end
 
--- Draws an asset. Options: `scale`, an extra scale multiplier, and `shadow = false` to leave out
--- the asset's own soft ground shadow, as when drawing cast shadows instead.
+-- Draws an asset. Options: `scale`, an extra scale multiplier; `shadow = false` to leave out the
+-- asset's own soft ground shadow, as when drawing cast shadows instead; and `phase`, an offset for
+-- the wind's timing, so the same asset drawn in several places does not sway in step.
 function Renderer:draw(object, x, groundY, options)
   options = options or {}
   local material = self:getMaterial()
   if material then
     Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
   end
-  object:draw(x, groundY, options.scale, rendering(self, material, options.shadow))
+  object:draw(x, groundY, options.scale, rendering(self, material, options.shadow, nil, options.phase))
+end
+
+-- Draws a scene from PolyTrees.scatter, or any list of {asset =, x =, y =, scale =} entries, in
+-- order, under the current transform. Options: `shadows`, "none" (the default), "soft" (each
+-- asset's own ground shadow) or "cast"; and `cull`, {x =, y =, width =, height =} in the scene's own
+-- coordinates, to skip entries wholly outside it, widened by `cullMargin` (32). Returns how many
+-- entries were drawn.
+function Renderer:drawScene(scene, options)
+  options = options or {}
+  local entries = scene.entries or scene
+  local shadows = options.shadows or "none"
+  assert(shadows == "none" or shadows == "soft" or shadows == "cast", "polytrees: shadows must be none, soft or cast")
+  local visible = entries
+  local cull = options.cull
+  if cull then
+    local margin = options.cullMargin or 32
+    visible = {}
+    for _, entry in ipairs(entries) do
+      local scale = entry.scale or 1
+      local left, top, right, bottom = entry.asset:bounds()
+      if entry.x + right * scale >= cull.x - margin and entry.x + left * scale <= cull.x + cull.width + margin
+          and entry.y + bottom * scale >= cull.y - margin and entry.y + top * scale <= cull.y + cull.height + margin then
+        visible[#visible + 1] = entry
+      end
+    end
+  end
+  if shadows == "cast" then
+    self:beginShadows()
+    for _, entry in ipairs(visible) do self:drawShadow(entry.asset, entry.x, entry.y, {scale = entry.scale}) end
+    self:endShadows()
+  end
+  local soft = shadows == "soft"
+  for _, entry in ipairs(visible) do
+    self:draw(entry.asset, entry.x, entry.y, {scale = entry.scale, shadow = soft, phase = entry.phase})
+  end
+  return #visible
 end
 
 -- Starts collecting cast shadows: they go to a canvas the size of the current target, so shadows

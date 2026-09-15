@@ -8,6 +8,7 @@ local Detail = require("polytrees.detail")
 local Materials = require("polytrees.materials")
 local Post = require("polytrees.post")
 local Theme = require("polytrees.theme")
+local Scatter = require("polytrees.scatter")
 
 local PolyTrees = {
   VERSION = "0.2.0",
@@ -99,6 +100,21 @@ function PolyTrees.newTheme(spec)
 end
 
 PolyTrees.themes = {"spring", "autumn", "night", "desert"}
+
+-- A seeded scene of assets over an area, from a biome: {entries = {{asset, x, y, scale, kind,
+-- name}, ...}, view, biome}. Draw it with renderer:drawScene. See polytrees/scatter.lua for options.
+function PolyTrees.scatter(options)
+  return Scatter.new(options)
+end
+
+-- A custom biome: {entries = {{kind =, species =, weight =, spacing =, scale =, clump =, options =},
+-- ...}, density =, theme =}. Registering an existing name replaces it.
+function PolyTrees.registerBiome(name, spec)
+  Scatter.register(name, spec)
+end
+
+-- Built-in and registered biome names.
+PolyTrees.biomes = Scatter.list
 
 function PolyTrees.newRenderer(options)
   return Renderer.new(options)

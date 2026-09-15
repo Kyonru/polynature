@@ -167,6 +167,7 @@ local pages = {
   {name="Flowers",presets=flowerPresets()},
   {name="Rocks",presets=rockPresets()},
   {name="Minerals",presets=mineralPresets()},
+  {name="Scenes",scenes=true,presets={}},
   {name="Seeds",presets={}},
 }
 local seedsPage = #pages
@@ -183,7 +184,12 @@ local hoveredPage = nil
 local seedOffset = 0
 -- Triangles on the current page, for the header.
 local pageTriangles = 0
+local pageAssets = 0
 local triangleCounts = {}
+-- The Scenes page scatters every biome over an area this wide and deep (a band of ground from the
+-- side, a patch of land from above), then fits it into its card.
+local scenes = {}
+local sceneWidth, sceneDepth, sceneTopDepth = 1100, 70, 260
 local selected = nil
 local hovered = nil
 local layout = {}
@@ -232,7 +238,22 @@ local function screenshotName()
 end
 
 local function rebuildTrees()
-  trees = {}
+  trees, scenes = {}, {}
+  if pages[currentPage].scenes then
+    pageTriangles, pageAssets = 0, 0
+    for index, biome in ipairs(PolyTrees.biomes) do
+      local scene = PolyTrees.scatter({
+        -- Inset from the card's edges, so crowns and shadows near the border stay inside it.
+        biome = biome, seed = 4099 + index * 131 + seedOffset, x = 60, width = sceneWidth - 120,
+        y = topView and 45 or 0, height = topView and sceneTopDepth - 90 or sceneDepth,
+        view = topView and "top" or nil, theme = activeTheme,
+      })
+      scenes[index] = scene
+      for _, entry in ipairs(scene.entries) do pageTriangles = pageTriangles + entry.asset:triangleCount() end
+      pageAssets = pageAssets + #scene.entries
+    end
+    return
+  end
   local presets=pages[currentPage].presets
   for index, preset in ipairs(presets) do
     local kind=preset.kind or "tree"
@@ -291,6 +312,7 @@ local function rebuildTrees()
     triangleCounts[index] = object:triangleCount()
     pageTriangles = pageTriangles + triangleCounts[index]
   end
+  pageAssets = #trees
 end
 
 local function setPage(index)
@@ -597,7 +619,7 @@ local function drawHeader(width)
   love.graphics.print("Low-Poly Nature Kit", 34, 20)
   love.graphics.setFont(smallFont)
   love.graphics.setColor(muted)
-  love.graphics.printf(string.format("%d assets  ·  %s triangles", #trees, withThousands(pageTriangles)),
+  love.graphics.printf(string.format("%d assets  ·  %s triangles", pageAssets, withThousands(pageTriangles)),
     0, headerRects.tabsY + 7, width - 34, "right")
 
   love.graphics.setLineWidth(1)
@@ -674,7 +696,43 @@ local function drawSelected(tree, box, fitScale)
   love.graphics.pop()
 end
 
+-- Cards for the Scenes page: two columns, as many rows as the biomes need.
+local function sceneBoxes()
+  local width, height = love.graphics.getDimensions()
+  local left, top, bottom, gap = 34, headerRects.bottom + 12, height - 44, 14
+  local columns = 2
+  local rows = math.max(1, math.ceil(#scenes / columns))
+  local cellWidth = (width - left * 2 - gap * (columns - 1)) / columns
+  local cellHeight = (bottom - top - gap * (rows - 1)) / rows
+  local boxes = {}
+  for index = 1, #scenes do
+    local column, row = (index - 1) % columns, math.floor((index - 1) / columns)
+    boxes[index] = {x = left + column * (cellWidth + gap), y = top + row * (cellHeight + gap),
+      width = cellWidth, height = cellHeight}
+  end
+  return boxes
+end
+
+local function drawScenes()
+  for index, box in ipairs(sceneBoxes()) do
+    local scale = box.width / sceneWidth
+    love.graphics.push()
+    if topView then
+      love.graphics.translate(box.x, box.y + math.max(0, box.height - 24 - sceneTopDepth * scale) * 0.5)
+    else
+      love.graphics.translate(box.x, box.y + box.height - 26 - sceneDepth * scale)
+    end
+    love.graphics.scale(scale)
+    renderer:drawScene(scenes[index], {shadows = shadowMode()})
+    love.graphics.pop()
+  end
+end
+
 local function drawGallery()
+  if pages[currentPage].scenes then
+    drawScenes()
+    return
+  end
   local visualHeights = {tree=145,bush=66,flower=104,rock=72,mineral=104}
   local function fitScale(tree, box)
     if topView then
@@ -704,6 +762,10 @@ end
 -- Cards behind the hovered and selected assets, drawn straight to the screen so post effects and
 -- pixel mode leave them alone.
 local function drawCards()
+  for _, box in ipairs(sceneBoxes()) do
+    love.graphics.setColor(1, 1, 1, 0.32)
+    love.graphics.rectangle("fill", box.x, box.y, box.width, box.height, 12, 12)
+  end
   for index in ipairs(trees) do
     local box = layout[index]
     local x, y, w, h = box.left + 5, box.top + 4, box.width - 10, box.height - 8
@@ -722,6 +784,12 @@ end
 
 local function drawInterface(width, height)
   drawHeader(width)
+  love.graphics.setFont(labelFont)
+  for index, box in ipairs(sceneBoxes()) do
+    love.graphics.setColor(ink[1], ink[2], ink[3], 0.6)
+    love.graphics.print(string.format("%s  ·  %d assets", titleCase(scenes[index].biome), #scenes[index].entries),
+      box.x + 14, box.y + box.height - 22)
+  end
   for index, tree in ipairs(trees) do
     local box = layout[index]
     local labelY = box.top + box.height - 24

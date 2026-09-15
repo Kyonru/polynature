@@ -208,6 +208,61 @@ Give it to a renderer with `renderer:setTheme(theme)` for its light colours and 
 the renderer draws, live: saturation and brightness multiply, and colours lean towards a tinted grey
 by `tintAmount`. Missing fields go back to no change, so `renderer:setGrade()` clears it.
 
+### Scenes and biomes
+
+`PolyTrees.scatter(options)` fills an area with seeded assets from a biome. Bigger things are placed
+first and smaller ones fill the gaps, each with room around it, and some come in clumps (flowers in
+patches, stones in piles). The same options always give the same scene.
+
+```lua
+local scene = PolyTrees.scatter({biome = "forest", width = 1200, height = 80, seed = 7})
+function love.draw()
+  love.graphics.translate(0, 420)
+  renderer:drawScene(scene, {shadows = "cast", cull = {x = cameraX, y = -300, width = 1280, height = 400}})
+end
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `width`, `height` | required | The area. From the side it is a band of ground and y is how far back an asset stands |
+| `x`, `y` | `0` | Where the area starts |
+| `biome` | `"forest"` | A biome name or table |
+| `seed` | `1` | Picks a different scene |
+| `density` | `1` | Higher packs things closer |
+| `view` | `"side"` | `"side"` or `"top"`; top-view scenes draw taller things over shorter ones |
+| `theme` | the biome's | A theme for every asset |
+| `detail` | the default | Detail for every asset |
+| `avoid` | none | `{x =, y =, radius =}` circles to keep clear, such as paths or buildings |
+| `mask` | none | `function(x, y)` returning false where nothing may grow |
+| `variants` | `12` | How many different assets each entry builds before reusing them; `false` for all different |
+
+The result is `{entries = {{asset =, x =, y =, scale =, kind =, name =, phase =}, ...}, view =, biome =}`,
+in drawing order. Reused assets share one mesh, so a meadow of hundreds of flowers builds a dozen;
+each entry's `phase` shifts the wind's timing so copies do not sway in step (pass it to
+`renderer:draw` as `phase` when drawing entries yourself). `renderer:drawScene(scene, options)` draws it: `shadows` is `"none"` (the default),
+`"soft"` or `"cast"`, and `cull = {x =, y =, width =, height =}` skips entries outside that rectangle
+(widened by `cullMargin`, 32). It returns how many entries it drew. The entries are plain data, so a
+game can also draw, sort or collide with them itself.
+
+Built-in biomes, in `PolyTrees.biomes`: `forest`, `meadow`, `taiga`, `swamp`, `desert` (with the
+desert theme) and `crystal`. Register your own:
+
+```lua
+PolyTrees.registerBiome("orchard", {
+  density = 0.8,
+  entries = {
+    {kind = "tree", species = "maple", weight = 2, spacing = 110, scale = {0.9, 1}},
+    {kind = "flower", weight = 5, spacing = 24, scale = {0.5, 0.7}, clump = {3, 5}, options = {style = "daisy"}},
+  },
+})
+```
+
+Each entry has a `kind` (`tree`, `bush`, `flower`, `rock` or `mineral`), `species` for trees,
+`weight` (how often it is picked, 1), `spacing` (the room it needs at scale 1), `scale` (a `{min,
+max}` range), `clump` (a `{min, max}` count gathered around each one, within `clumpSpread`, 1.6
+spacings), `colors` (a list each asset picks its colour from, unless the scene has a theme), `name`,
+and `options` for the asset itself.
+
 ## Tree options
 
 | Option | Default | Meaning |

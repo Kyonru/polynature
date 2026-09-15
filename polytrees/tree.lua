@@ -920,7 +920,7 @@ function Tree:draw(x, groundY, fitScale, rendering)
     local lean = 0
     if rendering and rendering.wind then
       local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
-      local phase = (self.seed % 997) / 71
+      local phase = ((self.seed + (rendering.phase or 0)) % 997) / 71
       local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
       -- Still air sways evenly both ways; a wind direction leans the crown downwind, and gusts
       -- push it further rather than back.
@@ -929,7 +929,7 @@ function Tree:draw(x, groundY, fitScale, rendering)
     end
     local send = Materials.send
     if self.view == "top" then
-      local leanX, leanY = Materials.topLean(rendering, self.seed)
+      local leanX, leanY = Materials.topLean(rendering, self.seed + (rendering and rendering.phase or 0))
       send(material, "windMode", 3)
       send(material, "topLean", {leanX, leanY})
       send(material, "heightSpan", self.maxHeight)

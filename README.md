@@ -14,6 +14,8 @@ with soft shadows and plant wind animation—without image assets or dependencie
 - Lighting on the GPU from any direction, free to animate, with rich, classic and toon colour
   styles, facet outlines, and custom GLSL colour styles and surfaces
 - Side and top views of every asset, with cast shadows and wind in both
+- Seeded scenes from biomes (forest, meadow, taiga, swamp, desert, crystal, or your own), with
+  spacing, clumps, paths to keep clear, and one call to draw them with culling
 - Post effects for a canvas of assets (silhouette outlines, oil paint, custom) and themes with
   live colour grading
 - Ten tree-canopy silhouettes and three multi-crown arrangements, filled with large
@@ -87,7 +89,7 @@ Every setting below is also a button in the toolbar under the title: click it to
 right-click to step back.
 
 - `Left` / `Right`, `A` / `D`, or `Tab`: change showcase page
-- `1`–`8` or the page tabs: jump directly to a page
+- `1`–`9` or the page tabs: jump directly to a page
 - `Space` or `R`: generate another deterministic set
 - Click an item: select it and show its seed and triangle count; click it again to deselect
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
@@ -117,6 +119,7 @@ polytrees/
   meshes.lua            facet meshes with per-vertex lighting data
   post.lua              post effects over a canvas
   theme.lua             themes and their presets
+  scatter.lua           biomes and seeded scenes
   species.lua           tree species
   detail.lua            the default detail
   nature.lua            bush, flower, rock, and mineral generators
