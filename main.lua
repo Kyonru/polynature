@@ -70,7 +70,7 @@ end
 
 local function flowerPresets()
   local result={}
-  local styles={"daisy","star","lotus","tulip"}
+  local styles={"daisy","star","lotus","tulip","spike","puff"}
   local centers={{0.98,0.70,0.08,1},{0.25,0.11,0.06,1},{0.92,0.88,0.42,1}}
   for index=1,24 do
     local style=styles[(index-1)%#styles+1]

@@ -3,6 +3,7 @@ local Renderer = require("polytrees.renderer")
 local Tree = require("polytrees.tree")
 local Nature = require("polytrees.nature")
 local Lighting = require("polytrees.lighting")
+local Species = require("polytrees.species")
 
 local PolyTrees = {
   VERSION = "0.2.0",
@@ -45,6 +46,12 @@ end
 
 function PolyTrees.getColorStyle()
   return Lighting.style
+end
+
+-- The tree options a species gives for a seed, before any explicit options; for callers that
+-- want to adjust them (a level's palette, say) and pass them back to PolyTrees.new.
+function PolyTrees.speciesOptions(name, seed)
+  return Species.options(name, seed)
 end
 
 function PolyTrees.newRenderer(options)

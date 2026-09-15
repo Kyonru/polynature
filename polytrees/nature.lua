@@ -79,8 +79,9 @@ local function normalize(kind, input)
       "mineral style must be mixed, pointed, prism, or diamond")
   elseif result.style and kind=="flower" then
     assert(result.style=="mixed" or result.style=="daisy"
-      or result.style=="star" or result.style=="lotus" or result.style=="tulip",
-      "flower style must be mixed, daisy, star, lotus, or tulip")
+      or result.style=="star" or result.style=="lotus" or result.style=="tulip"
+      or result.style=="spike" or result.style=="puff",
+      "flower style must be mixed, daisy, star, lotus, tulip, spike, or puff")
   end
   for _,key in ipairs({"width","height","scale","stemWidth","leafSize"}) do
     if result[key] then assert(type(result[key])=="number" and result[key]>0,
@@ -238,11 +239,59 @@ local function tulipBloom(rng,o,size)
   return facets
 end
 
+-- Lavender-like: small florets stacked up the top of the stem, narrowing to a point.
+local function spikeBloom(rng,o,size)
+  local facets={}
+  local count=math.max(5,math.min(9,o.petals))
+  for index=1,count do
+    local amount=(index-1)/(count-1)
+    local y=mix(size*0.35,-size*1.7,amount)
+    local radius=size*mix(0.34,0.14,amount)*range(rng,0.85,1.15)
+    local x=(index%2==0 and 1 or -1)*size*0.12*(1-amount)
+    local tone=range(rng,-0.1,0.1)
+    facet(facets,shade(o.color,tone+0.12),x,y-radius*1.3,x-radius,y,x,y+radius*1.1)
+    facet(facets,shade(o.color,tone-0.12),x,y-radius*1.3,x,y+radius*1.1,x+radius,y)
+  end
+  return facets
+end
+
+-- Dandelion-like: a ball of fine spokes around a small heart.
+local function puffBloom(rng,o,size)
+  local facets={}
+  local count=math.max(10,o.petals*2)
+  for index=1,count do
+    local angle=(index-1)/count*tau+range(rng,-0.08,0.08)
+    local length=size*0.85*range(rng,0.8,1.05)
+    local c,s=math.cos(angle),math.sin(angle)
+    local width=size*0.07
+    facet(facets,shade(o.color,range(rng,-0.12,0.18)),-s*width,c*width,s*width,-c*width,c*length,s*length)
+  end
+  local heart=makeLobe(rng,size*0.34,size*0.3,6,o.centerColor)
+  for _,triangle in ipairs(heart) do facets[#facets+1]=triangle end
+  return facets
+end
+
+-- A closed bud: a small teardrop of folded petals on a green cup.
+local function budBloom(rng,o,size)
+  local facets={}
+  local s=size*0.55
+  local tipX,tipY=range(rng,-s*0.1,s*0.1),-s*1.25
+  local foldX,foldY=range(rng,-s*0.08,s*0.08),-s*0.45
+  facet(facets,shade(o.color,0.16),tipX,tipY,-s*0.42,-s*0.35,foldX,foldY)
+  facet(facets,shade(o.color,-0.14),tipX,tipY,foldX,foldY,s*0.42,-s*0.33)
+  facet(facets,shade(o.color,-0.02),-s*0.42,-s*0.35,0,s*0.2,s*0.42,-s*0.33,foldX,foldY)
+  facet(facets,shade(o.stemColor,0.05),-s*0.3,-s*0.05,0,s*0.3,s*0.3,-s*0.05)
+  return facets
+end
+
 local flowerBuilders={
   daisy=function(rng,o,size) return daisyBloom(rng,o,size,false) end,
   star=function(rng,o,size) return daisyBloom(rng,o,size,true) end,
   lotus=lotusBloom,
   tulip=tulipBloom,
+  spike=spikeBloom,
+  puff=puffBloom,
+  bud=budBloom,
 }
 
 local function addLeaf(facets,rng,o,x,y,side,size)
@@ -303,8 +352,10 @@ local function makeFlower(rng,o,item)
         o.bloomSize*o.leafSize*range(rng,0.82,1.08))
     end
     local size=o.bloomSize*range(rng,0.82,1.12)
-    local styles={"daisy","star","lotus","tulip"}
+    local styles={"daisy","star","lotus","tulip","spike","puff"}
     local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
+    -- In a patch, some stems off the middle carry a bud that has not opened yet.
+    if count>1 and index~=math.ceil(count/2) and rng:random()<0.22 then style="bud" end
     appendTranslatedFacets(plant.facets,flowerBuilders[style](rng,o,size),x,topY)
     item.flexible[#item.flexible+1]=plant
   end
@@ -675,8 +726,18 @@ local function makeMineral(rng,o,item)
     local width=o.width/math.max(3,count)*p[2]*range(rng,0.82,1.10)
     local styles={"pointed","prism","diamond"}
     local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
+    -- Crystals fan out from the middle of the cluster, as they grow from one seed point.
     crystalBuilders[style](item,rng,x,height,width,
-      range(rng,-width*0.72,width*0.72),shade(o.color,range(rng,-0.10,0.14)))
+      x*0.35+range(rng,-width*0.3,width*0.3),shade(o.color,range(rng,-0.10,0.14)))
+  end
+  -- Small shards break out around the foot of the cluster.
+  for _=1,math.floor(count*0.6) do
+    local x=range(rng,-o.width*0.45,o.width*0.45)
+    local height=o.height*range(rng,0.16,0.28)
+    local width=o.width*range(rng,0.04,0.07)
+    -- Leaning outwards, but never further than half its height, so short shards do not lie flat.
+    local lean=math.max(-height*0.5,math.min(height*0.5,x*0.25))
+    pointedCrystal(item,rng,x,height,width,lean,shade(o.color,range(rng,-0.04,0.18)))
   end
   -- A low host-rock plane masks the separate crystal bases and welds the
   -- cluster into one grounded silhouette.

@@ -180,12 +180,13 @@ foliage responds to both vector and pixel wind modes.
 | `bloomSize` | `18` | Nominal flower-head radius |
 | `petals` | `7` | Petals per flower |
 | `flowers` | `3` | Stems in the patch, up to 7 |
-| `style` | `"mixed"` | `mixed`, `daisy`, `star`, `lotus`, or `tulip` blooms |
+| `style` | `"mixed"` | `mixed`, `daisy`, `star`, `lotus`, `tulip`, `spike` (stacked florets, like lavender), or `puff` (fine spokes, like a dandelion) |
 | `shadow` | `true` | Draw the soft ground shadow |
 
 Flowers deform as one flexible mesh: stem bases remain rooted, displacement
 increases smoothly with height, and attached leaves and blooms follow the same
-bend. Pixel mode applies the same weighting with grid-snapped offsets.
+bend. Pixel mode applies the same weighting with grid-snapped offsets. In a patch of several
+stems, some stems away from the middle carry a closed bud instead of a bloom.
 
 ## Rock options
 
@@ -206,6 +207,8 @@ Each stone is a convex outline cut by straight lines into flat faces, each lit a
 leaning outwards from the middle of the stone, so stones read as chiselled with sharp edges.
 
 ## Mineral options
+
+Crystals fan out from the middle of the cluster, and small shards break out around its foot.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
