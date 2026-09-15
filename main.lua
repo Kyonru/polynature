@@ -181,11 +181,16 @@ local currentPage = math.max(1,math.min(#pages,tonumber(os.getenv("TREES_PAGE"))
 local pageRects = {}
 local hoveredPage = nil
 local seedOffset = 0
+-- Triangles on the current page, for the header.
+local pageTriangles = 0
 local selected = nil
 local hovered = nil
 local layout = {}
 local titleFont, labelFont, smallFont
 local captureRequested = os.getenv("TREES_CAPTURE") ~= nil
+-- TREES_DETAIL starts at another detail, for captures; T cycles it.
+if os.getenv("TREES_DETAIL") then PolyTrees.setDetail(tonumber(os.getenv("TREES_DETAIL"))) end
+local detailSteps = {0.25, 0.5, 1, 1.5, 2}
 local captureQueued = false
 local captureFrames = 0
 local pixelMode = os.getenv("TREES_PIXEL") ~= nil
@@ -245,6 +250,8 @@ local function rebuildTrees()
       trees[index] = constructors[kind](options)
     end
   end
+  pageTriangles = 0
+  for _, object in ipairs(trees) do pageTriangles = pageTriangles + object:triangleCount() end
 end
 
 local function setPage(index)
@@ -371,6 +378,13 @@ function love.keypressed(key)
     renderer:setWindStrength(renderer.windStrength - 0.8)
   elseif key == "]" then
     renderer:setWindStrength(renderer.windStrength + 0.8)
+  elseif key == "t" then
+    local current, nextDetail = PolyTrees.getDetail(), detailSteps[1]
+    for _, step in ipairs(detailSteps) do
+      if step > current + 1e-6 then nextDetail = step; break end
+    end
+    PolyTrees.setDetail(nextDetail)
+    rebuildTrees()
   elseif key == "c" then
     PolyTrees.setColorStyle(PolyTrees.getColorStyle() == "rich" and "classic" or "rich")
   elseif key == "v" then
@@ -403,10 +417,10 @@ local function drawHeader(width)
   local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
   local wind = renderer.windEnabled
     and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
-  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  C color  ·  S screenshot", 36, 59)
+  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  V seeds  ·  C color  ·  T detail  ·  S screenshot", 36, 59)
   love.graphics.setColor(0.12, 0.38, 0.30, 1)
-  local light = string.format("LIGHT %d°  ·  HEIGHT %.1f  ·  %s COLOR", lightAngle, lightHeight,
-    PolyTrees.getColorStyle():upper())
+  local light = string.format("LIGHT %d°  ·  HEIGHT %.1f  ·  %s COLOR  ·  DETAIL %.2f  ·  %d TRIANGLES",
+    lightAngle, lightHeight, PolyTrees.getColorStyle():upper(), PolyTrees.getDetail(), pageTriangles)
   love.graphics.printf(rendererLabel .. "  ·  " .. wind .. "  ·  " .. light, 0, 31, width - 35, "right")
   pageRects={}
   local x=34

@@ -4,6 +4,7 @@ local Tree = require("polytrees.tree")
 local Nature = require("polytrees.nature")
 local Lighting = require("polytrees.lighting")
 local Species = require("polytrees.species")
+local Detail = require("polytrees.detail")
 
 local PolyTrees = {
   VERSION = "0.2.0",
@@ -52,6 +53,16 @@ end
 -- want to adjust them (a level's palette, say) and pass them back to PolyTrees.new.
 function PolyTrees.speciesOptions(name, seed)
   return Species.options(name, seed)
+end
+
+-- The default detail for assets built from now on: 1 is the kit's own look, lower gives fewer and
+-- bolder facets, higher finer ones. An asset's own `detail` option wins.
+function PolyTrees.setDetail(detail)
+  Detail.set(detail)
+end
+
+function PolyTrees.getDetail()
+  return Detail.value
 end
 
 function PolyTrees.newRenderer(options)

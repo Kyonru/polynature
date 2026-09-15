@@ -1,5 +1,6 @@
 local Lighting = require("polytrees.lighting")
 local Meshes = require("polytrees.meshes")
+local Detail = require("polytrees.detail")
 
 local Nature = {}
 Nature.__index = Nature
@@ -57,9 +58,10 @@ local function normalize(kind, input)
     result[key]=type(value)=="table" and copyColor(value,key) or value
   end
   for key,value in pairs(input) do
-    assert(base[key]~=nil, "unknown "..kind.." option: "..tostring(key))
+    assert(base[key]~=nil or key=="detail", "unknown "..kind.." option: "..tostring(key))
     result[key]=value
   end
+  result.detail=Detail.resolve(input.detail)
   for key,value in pairs(result) do
     if key:find("Color$") or key=="color" then result[key]=copyColor(value,key) end
   end
@@ -118,6 +120,12 @@ local function normalize(kind, input)
 end
 
 local function range(rng,a,b) return a+(b-a)*rng:random() end
+
+-- The detail of the asset being built, set by Nature.new; builders scale their counts by it.
+local activeDetail=1
+local function scaled(count,minimum)
+  return math.max(minimum,math.floor(count*activeDetail+0.5))
+end
 local function facet(list,color,...)
   list[#list+1]=Lighting.toneFacet({...},color)
 end
@@ -181,7 +189,7 @@ end
 
 local function daisyBloom(rng,o,size,star)
   local facets={}
-  local count=star and math.max(8,o.petals) or o.petals
+  local count=scaled(star and math.max(8,o.petals) or o.petals,3)
   for petal=1,count do
     local angle=(petal-1)/count*tau-range(rng,0.01,0.08)
     local alternate=star and (petal%2==0 and 0.72 or 1) or 1
@@ -243,7 +251,7 @@ end
 -- Lavender-like: small florets stacked up the top of the stem, narrowing to a point.
 local function spikeBloom(rng,o,size)
   local facets={}
-  local count=math.max(5,math.min(9,o.petals))
+  local count=scaled(math.max(5,math.min(9,o.petals)),3)
   for index=1,count do
     local amount=(index-1)/(count-1)
     local y=mix(size*0.35,-size*1.7,amount)
@@ -259,7 +267,7 @@ end
 -- Dandelion-like: a ball of fine spokes around a small heart.
 local function puffBloom(rng,o,size)
   local facets={}
-  local count=math.max(10,o.petals*2)
+  local count=scaled(math.max(10,o.petals*2),5)
   for index=1,count do
     local angle=(index-1)/count*tau+range(rng,-0.08,0.08)
     local length=size*0.85*range(rng,0.8,1.05)
@@ -322,7 +330,7 @@ local function appendTranslatedFacets(target,source,x,y)
 end
 
 local function addStem(facets,o,x,topY,width,index)
-  local segments=5
+  local segments=scaled(5,2)
   for segment=1,segments do
     local lower=(segment-1)/segments
     local upper=segment/segments
@@ -454,7 +462,7 @@ end
 -- dome, like a small tree crown rather than a fan of wedges from one centre.
 makeLobe=function(rng,width,height,sectors,color)
   local boundary={}
-  local count=math.max(9,sectors+3)
+  local count=scaled(math.max(9,sectors+3),5)
   local phase=range(rng,0,tau)
   for index=1,count do
     local angle=(index-1)/count*tau+range(rng,-0.1,0.1)
@@ -465,8 +473,8 @@ makeLobe=function(rng,width,height,sectors,color)
   end
   local points={}
   for index,p in ipairs(boundary) do points[index]={x=p.x,y=p.y} end
-  local wanted=math.max(3,math.floor(sectors*0.7))
-  local spacing=math.min(width,height)*0.3
+  local wanted=scaled(math.max(3,math.floor(sectors*0.7)),0)
+  local spacing=math.min(width,height)*0.3/math.sqrt(activeDetail)
   for _=1,160 do
     if #points>=count+wanted then break end
     local candidate={x=range(rng,-width*0.42,width*0.42),y=range(rng,-height*0.42,height*0.28)}
@@ -592,7 +600,7 @@ local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palett
   local regions={hull}
   -- Small stones get fewer cuts than big ones, so piles of pebbles stay calm.
   local cuts=(sectors-1-math.floor((mergeChance or 0.22)*4))*math.min(1,math.sqrt(width*height)/48)
-  cuts=math.max(2,math.min(8,math.floor(cuts+0.5)))
+  cuts=math.max(activeDetail<1 and 1 or 2,math.min(8*math.max(1,activeDetail),math.floor(cuts*activeDetail+0.5)))
   local minimum=width*height*0.02
   for _=1,cuts do
     local largest,largestArea=1,-1
@@ -732,7 +740,7 @@ local function makeMineral(rng,o,item)
       x*0.35+range(rng,-width*0.3,width*0.3),shade(o.color,range(rng,-0.10,0.14)))
   end
   -- Small shards break out around the foot of the cluster.
-  for _=1,math.floor(count*0.6) do
+  for _=1,math.floor(count*0.6*activeDetail) do
     local x=range(rng,-o.width*0.45,o.width*0.45)
     local height=o.height*range(rng,0.16,0.28)
     local width=o.width*range(rng,0.04,0.07)
@@ -755,6 +763,7 @@ local builders={bush=makeBush,flower=makeFlower,rock=makeRock,mineral=makeMinera
 
 function Nature.new(kind,options)
   local o=normalize(kind,options)
+  activeDetail=o.detail
   local self=setmetatable({
     kind=kind,name=o.name,seed=o.seed,scale=o.scale,
     shadow=o.shadow,
@@ -788,6 +797,15 @@ function Nature:refreshMeshes()
   for _,group in ipairs(self.flexible) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
   for _,group in ipairs(self.animated) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
   self.meshesBuilt,self.meshStale=true,false
+end
+
+-- How many triangles the asset draws.
+function Nature:triangleCount()
+  local parts={{self.static}}
+  for _,list in ipairs({self.rigidGroups,self.flexible,self.animated}) do
+    for _,group in ipairs(list) do parts[#parts+1]={group.facets} end
+  end
+  return Meshes.triangles(parts)
 end
 
 -- Left, top, right and bottom around the asset's base, at its own scale and before any wind,

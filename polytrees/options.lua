@@ -1,4 +1,5 @@
 local Species = require("polytrees.species")
+local Detail = require("polytrees.detail")
 
 local Options = {}
 
@@ -25,6 +26,7 @@ local optional = {
   arrangement = true,
   lobeShape = true,
   species = true,
+  detail = true,
   -- Branched crowns
   branchDepth = true,
   branchSpread = true,
@@ -130,6 +132,7 @@ function Options.normalize(input)
   optionalNumber("clumpAspect", 0.1, 4)
   optionalNumber("clumpDroop", -2, 2)
   optionalNumber("tiers", 2, 8, true)
+  optionalNumber("detail", Detail.minimum, Detail.maximum)
   if result.palette ~= nil then
     assert(type(result.palette) == "table" and #result.palette > 0, "palette must be a list of colors")
     local palette = {}

@@ -1,6 +1,7 @@
 local Options = require("polytrees.options")
 local Lighting = require("polytrees.lighting")
 local Meshes = require("polytrees.meshes")
+local Detail = require("polytrees.detail")
 
 -- The light's share of a crown facet's shade, before its colour noise and underside shadow.
 local canopyLimit = {-0.48, 0.34}
@@ -159,10 +160,12 @@ end
 -- gem-like planes of hand-drawn low-poly trees, rather than rings of wedges around a hub.
 local function makeCanopy(rng, style, baseColor, seed)
   local width, height = style.width, style.height
+  -- Detail scales how many points build the crown; at 1 the counts are the kit's own.
+  local detail = style.detail or 1
 
   -- The silhouette: the shape's outline, broken into soft lumps and flattened underneath.
   local outline = {}
-  local count = math.max(16, (style.sectors or 11) * 2)
+  local count = math.max(6, math.floor(math.max(16, (style.sectors or 11) * 2) * detail + 0.5))
   local lean = rng:random(-8, 8)
   local lobePhase = rng:random() * tau
   local lobeCount = rng:random(3, 5)
@@ -204,8 +207,8 @@ local function makeCanopy(rng, style, baseColor, seed)
 
   -- A few interior points kept well apart, so the facets come out large.
   local interior = {}
-  local wanted = math.max(6, (style.rings or 3) * 4 + rng:random(0, 4))
-  local spacing = math.min(width, height) * 0.3
+  local wanted = math.max(1, math.floor(math.max(6, (style.rings or 3) * 4 + rng:random(0, 4)) * detail + 0.5))
+  local spacing = math.min(width, height) * 0.3 / math.sqrt(detail)
   for _ = 1, 240 do
     if #interior >= wanted then break end
     local x = rng:random(-100, 100) / 100 * width * 0.85
@@ -231,8 +234,9 @@ local function makeCanopy(rng, style, baseColor, seed)
   end
   -- Detail where it shows: a ring of extra points just inside the outline breaks the silhouette
   -- into small facets, while the interior keeps its few large, bold ones.
+  -- Low detail leaves the silhouette as bold as the rest.
   local rimClearance = spacing * 0.35
-  for index = 1, count do
+  for index = 1, detail >= 0.75 and count or 0 do
     local a, b = outline[index], outline[index % count + 1]
     local inset = rng:random(82, 90) / 100
     local x, y = (a.x + b.x) * 0.5 * inset, (a.y + b.y) * 0.5 * inset
@@ -513,10 +517,27 @@ local function makeBranched(rng, tree, options)
       shape = options.clumpShape or "wild", width = width, height = width * aspect,
       sectors = math.max(7, options.sectors - 2), rings = 2,
     })
-    canopies[#canopies + 1] = {
-      x = x - tree.lean, y = y + width * aspect * droop - tree.canopyY,
-      triangles = makeCanopy(rng, style, color, options.seed + salt),
-    }
+    local triangles = makeCanopy(rng, style, color, options.seed + salt)
+    local offsetY = width * aspect * droop
+    if droop > 0 then
+      -- A hanging clump must still hold its branch tip. With few outline points, at low detail,
+      -- its top can fall short of the tip or sit to one side, leaving the leaves floating off the
+      -- branch. When the tip is not safely inside, hang the clump from its highest point instead,
+      -- just overlapping the tip.
+      local topX, topY = 0, math.huge
+      for _, triangle in ipairs(triangles) do
+        local points = triangle.points
+        for k = 2, 6, 2 do
+          if points[k] < topY then topX, topY = points[k - 1], points[k] end
+        end
+      end
+      local overlap = width * aspect * 0.08
+      if offsetY + topY > -overlap then
+        offsetY = -topY - overlap
+        x = x - topX
+      end
+    end
+    canopies[#canopies + 1] = {x = x - tree.lean, y = y + offsetY - tree.canopyY, triangles = triangles}
   end
   -- Behind: a larger, darker clump over each of the last forks fills the crown out.
   for index, fork in ipairs(forks) do
@@ -541,6 +562,7 @@ end
 
 function Tree.new(options)
   options = Options.normalize(options)
+  options.detail = Detail.resolve(options.detail)
   local self = setmetatable({}, Tree)
   local rng = love.math.newRandomGenerator(options.seed)
   self.kind = "tree"
@@ -613,6 +635,11 @@ function Tree:bounds()
   end
   local cache = self.boundsCache
   return cache[1], cache[2], cache[3], cache[4]
+end
+
+-- How many triangles the tree draws.
+function Tree:triangleCount()
+  return Meshes.triangles(treeParts(self))
 end
 
 function Tree:draw(x, groundY, selected, fitScale, rendering)

@@ -67,6 +67,15 @@ function Meshes.build(parts, handle)
   return handle
 end
 
+-- How many triangles the parts draw.
+function Meshes.triangles(parts)
+  local total = 0
+  for _, part in ipairs(parts) do
+    for _, facet in ipairs(part[1]) do total = total + #facet.points / 2 - 2 end
+  end
+  return total
+end
+
 -- The parts' bounds as left, top, right, bottom; all zero when they are empty.
 function Meshes.bounds(parts)
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge

@@ -12,6 +12,9 @@ function Renderer.new(options)
   self.pixelMode = options.pixelMode or false
   self.pixelGrid = options.pixelGrid or 3
   self.windDirection = math.max(-1, math.min(1, options.windDirection or 0))
+  -- Assets are recoloured only once the light has turned more than this many degrees from the
+  -- direction they were last lit by; a slowly moving sun relights them now and then, not every frame.
+  self.relightAngle = options.relightAngle or 0.5
   local light = options.light or {}
   self:setLight(light.x or light[1] or Lighting.defaultX, light.y or light[2] or Lighting.defaultY,
     light.z or light[3] or Lighting.defaultZ)
@@ -68,10 +71,12 @@ end
 
 function Renderer:draw(object, x, groundY, options)
   options = options or {}
-  -- Relit only when this renderer's light differs from the one the object was last lit by, so a
-  -- still light costs nothing and a moving one recolours each object once per change.
-  if object.relight and (object.lightX ~= self.lightX or object.lightY ~= self.lightY
-      or object.lightZ ~= self.lightZ or object.lightVersion ~= Lighting.version) then
+  -- Relit only when the light has turned more than `relightAngle` from the direction the object
+  -- was last lit by, or the colour style changed. A still light costs nothing; a moving one costs
+  -- a recolour of every asset each time it has turned that far.
+  if object.relight and (object.lightX == nil or object.lightVersion ~= Lighting.version
+      or object.lightX * self.lightX + object.lightY * self.lightY + object.lightZ * self.lightZ
+        < math.cos(math.rad(self.relightAngle))) then
     object:relight(self.lightX, self.lightY, self.lightZ)
     object.lightX, object.lightY, object.lightZ = self.lightX, self.lightY, self.lightZ
     object.lightVersion = Lighting.version

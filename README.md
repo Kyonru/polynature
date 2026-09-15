@@ -87,6 +87,7 @@ Controls:
 - `[` / `]`: adjust wind strength
 - `V`: cycle the subject of the Seeds page, which shows one species or preset across 30 seeds
 - `C`: switch between rich (warm light, cool shade) and classic colour
+- `T`: cycle the detail (0.25 to 2) and see the page's triangle count in the header
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit
@@ -111,3 +112,14 @@ conf.lua                 gallery window configuration
 
 Applications should depend only on `require("polytrees")`; the other library
 modules are internal organization and may evolve independently.
+
+## Performance notes
+
+Assets are built once, when created, and drawn from meshes, so drawing is cheap: about 0.5 ms of
+CPU a frame for 80 assets and 17,000 triangles, at any `detail`. Building scales with triangles:
+an oak takes about 2 ms at detail 0.25, 14 ms at 1 and 45 ms at 2.
+
+Lighting is computed on the CPU. A still light costs nothing, but every time the light turns
+past the renderer's `relightAngle` (half a degree by default) all assets are recoloured, about
+12 ms for that same scene. A slowly moving sun averages out cheaply yet hitches on the frames
+that relight; see Lighting in [docs/API.md](docs/API.md) for measurements and ways around it.

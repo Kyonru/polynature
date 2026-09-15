@@ -60,6 +60,16 @@ same way in vector and pixel mode, which only snaps the movement to its grid.
 and before wind, so callers can skip drawing what is off screen. Multiply by the draw scale, and
 leave room for sway.
 
+### Detail
+
+Every asset takes a `detail` option, a number from 0.1 to 4 that scales how many triangles it is
+built from: crown outline and interior points, the small facets along a crown's edge (only at
+0.75 and above), bush lobe facets, rock faces, petals, spike florets, puff spokes, stem segments
+and crystal shards. `1` is the kit's own look and gives exactly the assets it always has; lower
+gives fewer, bolder facets and costs less to build and draw, higher gives finer faceting.
+`PolyTrees.setDetail(detail)` sets the default for assets built afterwards, and
+`PolyTrees.getDetail()` reads it. `object:triangleCount()` reports what an asset draws.
+
 ### Lighting
 
 Every facet of every asset keeps a base colour and a surface direction, and is coloured by how
@@ -71,9 +81,26 @@ with a negative z sits behind the scene and leaves the front faces dim.
 Tree crowns are lit from their real facet geometry. Trunks, bushes, flowers, rocks and minerals
 are shaded by hand; each hand-picked tone is turned into a tilt towards the default light, so
 under the default light they look exactly as authored and under any other their bright and dark
-sides turn with it. An asset is recoloured when it is drawn with a light different from the one
-it was last lit by, so a still light costs nothing and a moving one recolours each asset once per
-change. Assets drawn with `object:draw` directly keep the default lighting.
+sides turn with it. An asset is recoloured when it is drawn with a light that has turned more than the renderer's
+`relightAngle` (half a degree by default) from the direction it was last lit by, or after the
+colour style changes. Assets drawn with `object:draw` directly keep the default lighting.
+
+**Relighting is not free.** Lighting is worked out on the CPU: a relight recomputes every facet's
+colour and re-uploads the mesh colours, so its cost follows the triangle count. A still light
+costs nothing, which suits most scenes. A moving light costs one relight each time it turns past
+`relightAngle`. On the benchmark scene of 80 assets and about 17,000 triangles, measured on an
+Apple Silicon Mac:
+
+| Light movement | Average frame cost | Frames that relight |
+| --- | --- | --- |
+| Still | about 0.5 ms (drawing only) | none |
+| 0.02° a frame (a very slow sun) | about 0.9 ms | 12 to 13 ms |
+| 0.1° a frame (one turn a minute) | about 2.3 ms | 12 to 14 ms |
+| 3° a frame (a fast sweep) | about 12.7 ms | every frame |
+
+A slow sun therefore averages out cheaply but still hitches on the frames that relight. For a
+light that animates continuously, lower `detail`, raise `relightAngle`, or relight fewer assets
+(for example only those on screen).
 
 `PolyTrees.setColorStyle(style)` chooses how light and shade change a colour. `"rich"`, the
 default, leans lit faces towards a warm light and darkens shaded faces towards a cool shadow
@@ -88,6 +115,7 @@ of `polytrees/lighting.lua` (`warm`, `cool`, `warmth`, `shadowDepth`, `coolness`
 | --- | --- | --- |
 | `seed` | `1` | Deterministic numeric seed |
 | `species` | `nil` | A kind of tree whose settings for the seed fill in first; see Species |
+| `detail` | default | Triangle density from 0.1 to 4; see Detail |
 | `name` | `"Tree"` | Consumer-facing name |
 | `color` | green RGBA | Base canopy color |
 | `shape` | `"round"` | Canopy silhouette |
@@ -153,6 +181,7 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | `windEnabled` | `true` | Enables canopy movement |
 | `windStrength` | `3.2` | Wind amplitude, clamped from 0 to 12 |
 | `light` | `{x = -0.55, y = -0.62, z = 0.56}` | Direction the light comes from, as `{x, y, z}` or `{x =, y =, z =}`; see Lighting |
+| `relightAngle` | `0.5` | Degrees the light must turn before assets are recoloured; see Lighting |
 | `windDirection` | `0` | -1 to 1: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further |
 | `pixelMode` | `false` | Snaps wind movement to `pixelGrid`; tree crowns move the same way in both modes, bushes and flowers use the shader outside pixel mode |
 | `pixelGrid` | `3` | Snap interval for pixel-mode wind |
