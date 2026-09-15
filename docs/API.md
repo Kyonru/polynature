@@ -48,6 +48,18 @@ loads the bundled shader. One renderer can draw any number of trees.
 `renderer:update(dt)` advances wind time. The renderer also exposes
 `setWindEnabled`, `toggleWind`, `setWindStrength`, `setWindDirection`, `setLight`, `getLight`, and `setPixelMode`.
 
+### Drawing and bounds
+
+Each asset draws from meshes rather than one call per facet: a tree is a single mesh, and bushes,
+flowers, rocks and minerals one per part. Meshes are built the first time an asset is drawn,
+since they need a graphics context, and recoloured in place when the light or colour style
+changes. Wind bends tree crowns and flower stems in a vertex shader (`shaders/bend.glsl`), the
+same way in vector and pixel mode, which only snaps the movement to its grid.
+
+`object:bounds()` returns left, top, right and bottom around the asset's base, at its own scale
+and before wind, so callers can skip drawing what is off screen. Multiply by the draw scale, and
+leave room for sway.
+
 ### Lighting
 
 Every facet of every asset keeps a base colour and a surface direction, and is coloured by how
@@ -145,6 +157,7 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | `pixelMode` | `false` | Snaps wind movement to `pixelGrid`; tree crowns move the same way in both modes, bushes and flowers use the shader outside pixel mode |
 | `pixelGrid` | `3` | Snap interval for pixel-mode wind |
 | `shaderPath` | bundled path | Override for unusual project layouts |
+| `bendShaderPath` | bundled path | Override for the bend shader, as `shaderPath` |
 
 Pixel canvas creation is intentionally left to the host application because it
 usually applies to an entire scene or layer. The gallery's `main.lua` shows a

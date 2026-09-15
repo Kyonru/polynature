@@ -1,4 +1,5 @@
 local Lighting = require("polytrees.lighting")
+local Meshes = require("polytrees.meshes")
 
 local Nature = {}
 Nature.__index = Nature
@@ -776,34 +777,32 @@ function Nature:relight(lx,ly,lz)
   for _,group in ipairs(self.animated) do Lighting.relight(group.facets,lx,ly,lz) end
   for _,group in ipairs(self.flexible) do Lighting.relight(group.facets,lx,ly,lz) end
   for _,group in ipairs(self.rigidGroups) do Lighting.relight(group.facets,lx,ly,lz) end
+  self.meshStale=true
 end
 
-local function drawFacets(facets)
-  for _,triangle in ipairs(facets) do
-    love.graphics.setColor(triangle.color)
-    love.graphics.polygon("fill",triangle.points)
-  end
+-- A mesh for the static facets and one per group, so the asset draws in a few calls. Built on
+-- first draw and recoloured after a relight.
+function Nature:refreshMeshes()
+  self.staticMesh=Meshes.build({{self.static}},self.staticMesh)
+  for _,group in ipairs(self.rigidGroups) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
+  for _,group in ipairs(self.flexible) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
+  for _,group in ipairs(self.animated) do group.mesh=Meshes.build({{group.facets}},group.mesh) end
+  self.meshesBuilt,self.meshStale=true,false
 end
 
-local function drawFlexibleFacets(facets,height,bend,lift,pixelGrid)
-  for _,triangle in ipairs(facets) do
-    local points={}
-    for index=1,#triangle.points,2 do
-      local x,y=triangle.points[index],triangle.points[index+1]
-      local exposure=math.max(0,math.min(1,-y/height))
-      exposure=exposure*exposure*(3-2*exposure)
-      local offsetX=bend*exposure
-      local offsetY=lift*exposure
-      if pixelGrid then
-        offsetX=math.floor(offsetX/pixelGrid+0.5)*pixelGrid
-        offsetY=math.floor(offsetY/pixelGrid+0.5)*pixelGrid
-      end
-      points[#points+1]=x+offsetX
-      points[#points+1]=y+offsetY
-    end
-    love.graphics.setColor(triangle.color)
-    love.graphics.polygon("fill",points)
+-- Left, top, right and bottom around the asset's base, at its own scale and before any wind,
+-- for callers that skip drawing what is off screen.
+function Nature:bounds()
+  if not self.boundsCache then
+    local parts={{self.static}}
+    for _,group in ipairs(self.rigidGroups) do parts[#parts+1]={group.facets} end
+    for _,group in ipairs(self.flexible) do parts[#parts+1]={group.facets} end
+    for _,group in ipairs(self.animated) do parts[#parts+1]={group.facets,group.x,group.y} end
+    local left,top,right,bottom=Meshes.bounds(parts)
+    self.boundsCache={left*self.scale,top*self.scale,right*self.scale,bottom*self.scale}
   end
+  local cache=self.boundsCache
+  return cache[1],cache[2],cache[3],cache[4]
 end
 
 -- Still air sways evenly both ways; a wind direction leans downwind and gusts push further.
@@ -820,14 +819,17 @@ local function drawShadow(width)
 end
 
 function Nature:draw(x,groundY,selected,fitScale,rendering)
+  if not self.meshesBuilt or self.meshStale then self:refreshMeshes() end
   love.graphics.push()
   love.graphics.translate(x,groundY)
   local totalScale=self.scale*(fitScale or 1)
   love.graphics.scale(totalScale)
   if self.shadow then drawShadow(self.shadowWidth) end
-  drawFacets(self.static)
+  love.graphics.setColor(1,1,1,1)
+  if self.staticMesh then love.graphics.draw(self.staticMesh.mesh) end
   for _,group in ipairs(self.rigidGroups) do
-    drawFacets(group.facets)
+    love.graphics.setColor(1,1,1,1)
+    if group.mesh then love.graphics.draw(group.mesh.mesh) end
     if group.edgeWidth>0 then
       love.graphics.setLineWidth(group.edgeWidth/totalScale)
       love.graphics.setLineJoin("bevel")
@@ -839,20 +841,27 @@ function Nature:draw(x,groundY,selected,fitScale,rendering)
       for index=2,#group.edges do love.graphics.line(group.edges[index]) end
     end
   end
+  -- Flower stems stay rooted and bend more with height, easing into the bend; the shader moves
+  -- the whole stem, leaves and bloom together. Pixel mode snaps the movement to its grid.
+  local bend=rendering and rendering.bendShader
+  love.graphics.setColor(1,1,1,1)
   for index,group in ipairs(self.flexible) do
-    local time=rendering and rendering.elapsed or 0
-    local strength=rendering and rendering.windStrength or 0
-    local phase=self.seed*0.17+group.phase+index*0.41
-    local breeze=math.sin(time*1.28+phase)
-    local gust=math.sin(time*0.43+phase*1.61)*0.38
-    local bend=windSway(breeze+gust,rendering)*strength*1.34*group.flex
-    local lift=math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex
-    if not rendering or (not rendering.windShader and not rendering.pixelWind) then
-      drawFacets(group.facets)
-    else
-      drawFlexibleFacets(group.facets,group.height,bend,lift,
-        rendering.pixelWind and rendering.pixelGrid or nil)
+    if bend then
+      local time=rendering.elapsed or 0
+      local strength=rendering.windStrength or 0
+      local phase=self.seed*0.17+group.phase+index*0.41
+      local breeze=math.sin(time*1.28+phase)
+      local gust=math.sin(time*0.43+phase*1.61)*0.38
+      bend:send("lean",windSway(breeze+gust,rendering)*strength*1.34*group.flex)
+      bend:send("lift",math.sin(time*1.71+phase*0.73)*strength*0.10*group.flex)
+      bend:send("bendBase",0)
+      bend:send("bendSpan",group.height)
+      bend:send("ease",1)
+      bend:send("grid",rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
+      love.graphics.setShader(bend)
     end
+    if group.mesh then love.graphics.draw(group.mesh.mesh) end
+    love.graphics.setShader()
   end
   for index,group in ipairs(self.animated) do
     love.graphics.push()
@@ -869,7 +878,8 @@ function Nature:draw(x,groundY,selected,fitScale,rendering)
       rendering.windShader:send("direction",rendering.windDirection or 0)
       love.graphics.setShader(rendering.windShader)
     end
-    drawFacets(group.facets)
+    love.graphics.setColor(1,1,1,1)
+    if group.mesh then love.graphics.draw(group.mesh.mesh) end
     love.graphics.setShader()
     love.graphics.pop()
   end

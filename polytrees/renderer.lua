@@ -18,11 +18,14 @@ function Renderer.new(options)
 
   local shaderPath = options.shaderPath or "polytrees/shaders/wind.glsl"
   local ok, shader = pcall(love.graphics.newShader, shaderPath)
-  if ok then
-    self.windShader = shader
+  -- Bends tree crowns and flower stems on the GPU; see shaders/bend.glsl.
+  local bendPath = options.bendShaderPath or "polytrees/shaders/bend.glsl"
+  local bendOk, bend = pcall(love.graphics.newShader, bendPath)
+  if ok and bendOk then
+    self.windShader, self.bendShader = shader, bend
   else
     self.windEnabled = false
-    self.shaderError = tostring(shader)
+    self.shaderError = tostring(ok and bend or shader)
   end
   return self
 end
@@ -36,7 +39,7 @@ function Renderer:setPixelMode(enabled)
 end
 
 function Renderer:setWindEnabled(enabled)
-  self.windEnabled = not not enabled and self.windShader ~= nil
+  self.windEnabled = not not enabled and self.windShader ~= nil and self.bendShader ~= nil
 end
 
 function Renderer:toggleWind()
@@ -75,6 +78,7 @@ function Renderer:draw(object, x, groundY, options)
   end
   object:draw(x, groundY, options.selected, options.scale, {
     windShader = self.windEnabled and not self.pixelMode and self.windShader or nil,
+    bendShader = self.windEnabled and self.bendShader or nil,
     pixelWind = self.windEnabled and self.pixelMode,
     pixelGrid = self.pixelGrid,
     windStrength = self.windStrength,

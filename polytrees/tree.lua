@@ -1,5 +1,6 @@
 local Options = require("polytrees.options")
 local Lighting = require("polytrees.lighting")
+local Meshes = require("polytrees.meshes")
 
 -- The light's share of a crown facet's shade, before its colour noise and underside shadow.
 local canopyLimit = {-0.48, 0.34}
@@ -130,8 +131,6 @@ local function delaunay(points)
   return result
 end
 
--- Reused for every wind-bent facet, so swaying crowns allocate nothing per frame.
-local scratchPoints = {0, 0, 0, 0, 0, 0}
 
 local function canopyRadius(style, angle)
   local sx = style.width
@@ -593,78 +592,64 @@ end
 function Tree:relight(lx, ly, lz)
   for _, canopy in ipairs(self.canopies) do Lighting.relight(canopy.triangles, lx, ly, lz) end
   Lighting.relight(self.wood, lx, ly, lz)
+  self.meshStale = true
 end
 
--- Draws a triangle offset by (dx, dy) into crown space, bent by the wind: its base, the bottom of
--- the crown, stays put and every point above shifts sideways in proportion to its height.
-local function drawBent(points, dx, dy, lean, grid, base, span)
-  local flat = scratchPoints
-  for k = 1, 5, 2 do
-    local vx, vy = dx + points[k], dy + points[k + 1]
-    local offsetX = lean * clamp((base - vy) / span, 0, 1)
-    flat[k] = vx + (grid and math.floor(offsetX / grid + 0.5) * grid or offsetX)
-    flat[k + 1] = vy
+-- The wood, then every crown in drawing order, placed in tree space.
+local function treeParts(tree)
+  local parts = {{tree.wood, 0, 0}}
+  for _, canopy in ipairs(tree.canopies) do
+    parts[#parts + 1] = {canopy.triangles, tree.lean + canopy.x, tree.canopyY + canopy.y}
   end
-  love.graphics.polygon("fill", flat)
+  return parts
+end
+
+-- Left, top, right and bottom around the base of the trunk, at the tree's own scale and before
+-- any wind, for callers that skip drawing what is off screen.
+function Tree:bounds()
+  if not self.boundsCache then
+    local left, top, right, bottom = Meshes.bounds(treeParts(self))
+    self.boundsCache = {left * self.scale, top * self.scale, right * self.scale, bottom * self.scale}
+  end
+  local cache = self.boundsCache
+  return cache[1], cache[2], cache[3], cache[4]
 end
 
 function Tree:draw(x, groundY, selected, fitScale, rendering)
+  -- One mesh for the whole tree, built on first draw and recoloured after a relight.
+  if not self.mesh or self.meshStale then
+    self.mesh = Meshes.build(treeParts(self), self.mesh)
+    self.meshStale = false
+  end
   love.graphics.push()
   love.graphics.translate(x, groundY)
   love.graphics.scale(self.scale * (fitScale or 1))
 
   if self.shadow then drawSoftShadow(31) end
 
-  -- Crowns move the same way in both render modes, on the CPU rather than in the wind shader;
-  -- pixel mode only adds snapping to its grid. The crown shears like a sheet of leaves and leans
-  -- as one piece rather than rippling.
-  local lean, grid
-  if rendering and (rendering.pixelWind or rendering.windShader) then
+  -- Wind bends the mesh in the vertex shader, the same way in both render modes; pixel mode
+  -- only snaps the movement to its grid. The crown shears like a sheet of leaves: the bottom
+  -- of the crown stays put and everything above leans in proportion to its height, so the
+  -- branches inside bend with their clumps and the trunk below stands still.
+  local bend = rendering and rendering.bendShader
+  if bend then
     local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
     local phase = (self.seed % 997) / 71
     local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
-    -- Sideways travel at the very top of the crown. Still air sways evenly both ways; a wind
-    -- direction leans the crown downwind, and gusts push it further rather than back.
+    -- Still air sways evenly both ways; a wind direction leans the crown downwind, and gusts
+    -- push it further rather than back.
     local direction = rendering.windDirection or 0
-    lean = (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6
-    grid = rendering.pixelWind and (rendering.pixelGrid or 3) or nil
+    bend:send("lean", (breeze * (1 - math.abs(direction)) + direction * (1 + 0.45 * breeze)) * strength * 1.6)
+    bend:send("lift", 0)
+    bend:send("bendBase", self.canopyY + self.crownBottom)
+    bend:send("bendSpan", math.max(1, self.crownBottom - self.crownTop))
+    bend:send("ease", 0)
+    bend:send("grid", rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
+    love.graphics.setShader(bend)
   end
-  local base, span = self.crownBottom, math.max(1, self.crownBottom - self.crownTop)
-
-  if not lean then
-    for _, facet in ipairs(self.wood) do
-      love.graphics.setColor(facet.color)
-      love.graphics.polygon("fill", facet.points)
-    end
-  end
-
-  love.graphics.push()
-  love.graphics.translate(self.lean, self.canopyY)
-  if lean then
-    -- Wood inside the crown bends with it, so branches stay in their clumps; the trunk below
-    -- the crown stands still.
-    for _, facet in ipairs(self.wood) do
-      love.graphics.setColor(facet.color)
-      drawBent(facet.points, -self.lean, -self.canopyY, lean, grid, base, span)
-    end
-    for _, canopy in ipairs(self.canopies) do
-      for _, triangle in ipairs(canopy.triangles) do
-        love.graphics.setColor(triangle.color)
-        drawBent(triangle.points, canopy.x, canopy.y, lean, grid, base, span)
-      end
-    end
-  else
-    for _, canopy in ipairs(self.canopies) do
-      love.graphics.push()
-      love.graphics.translate(canopy.x, canopy.y)
-      for _, triangle in ipairs(canopy.triangles) do
-        love.graphics.setColor(triangle.color)
-        love.graphics.polygon("fill", triangle.points)
-      end
-      love.graphics.pop()
-    end
-  end
-  love.graphics.pop()
+  love.graphics.setColor(1, 1, 1, 1)
+  if self.mesh then love.graphics.draw(self.mesh.mesh) end
+  love.graphics.setShader()
 
   if selected then
     love.graphics.setColor(0.12, 0.44, 0.37, 0.9)
