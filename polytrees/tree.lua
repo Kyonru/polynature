@@ -1,4 +1,8 @@
 local Options = require("polytrees.options")
+local Lighting = require("polytrees.lighting")
+
+-- The light's share of a crown facet's shade, before its colour noise and underside shadow.
+local canopyLimit = {-0.48, 0.34}
 
 local Tree = {}
 Tree.__index = Tree
@@ -13,6 +17,8 @@ local function mix(a, b, amount)
   return a + (b - a) * amount
 end
 
+-- A shaded colour remembers the colour and tone it came from, so a facet made from it can be
+-- relit (see lighting.lua).
 local function shade(color, amount)
   if amount >= 0 then
     return {
@@ -20,6 +26,7 @@ local function shade(color, amount)
       mix(color[2], 1, amount),
       mix(color[3], 1, amount),
       color[4] or 1,
+      base = color, tone = amount,
     }
   end
   return {
@@ -27,6 +34,7 @@ local function shade(color, amount)
     color[2] * (1 + amount),
     color[3] * (1 + amount),
     color[4] or 1,
+    base = color, tone = amount,
   }
 end
 
@@ -122,9 +130,6 @@ local function delaunay(points)
   return result
 end
 
--- Where the light comes from: above-left and towards the viewer (screen y points down).
-local lightX, lightY, lightZ = -0.55, -0.62, 0.56
-
 -- Reused for every wind-bent facet, so swaying crowns allocate nothing per frame.
 local scratchPoints = {0, 0, 0, 0, 0, 0}
 
@@ -151,7 +156,7 @@ local function canopyRadius(style, angle)
 end
 
 -- A low-poly crown: a lumpy silhouette filled with a few large, irregular facets, each lit as
--- a flat plane on a dome. Light from the upper left and shade on the lower right give the cut,
+-- a flat plane on a dome. Light on one side and shade on the other give the cut,
 -- gem-like planes of hand-drawn low-poly trees, rather than rings of wedges around a hub.
 local function makeCanopy(rng, style, baseColor, seed)
   local width, height = style.width, style.height
@@ -245,15 +250,13 @@ local function makeCanopy(rng, style, baseColor, seed)
       local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
       if nz < 0 then nx, ny, nz = -nx, -ny, -nz end
       local length = math.sqrt(nx * nx + ny * ny + nz * nz)
-      local light = length > 1e-9 and (nx * lightX + ny * lightY + nz * lightZ) / length or lightZ
-      local amount = clamp((light - 0.55) * 1.35, -0.48, 0.34)
-        + colorDistance(seed, cx, cy) * 0.14 - 0.07
-      -- The lower crown sits in its own shade.
-      if cy > height * 0.12 then amount = amount - 0.1 end
-      triangles[#triangles + 1] = {
-        points = {a.x, a.y, b.x, b.y, c.x, c.y},
-        color = shade(baseColor, clamp(amount, -0.55, 0.36)),
-      }
+      if length < 1e-9 then nx, ny, nz, length = 0, 0, 1, 1 end
+      -- Colour noise, and the lower crown sitting in its own shade, ride on top of the light,
+      -- which follows the facet's normal (see lighting.lua).
+      local bias = colorDistance(seed, cx, cy) * 0.14 - 0.07
+      if cy > height * 0.12 then bias = bias - 0.1 end
+      triangles[#triangles + 1] = Lighting.newFacet({a.x, a.y, b.x, b.y, c.x, c.y}, baseColor,
+        nx / length, ny / length, nz / length, bias, canopyLimit)
     end
   end
   return triangles
@@ -323,10 +326,7 @@ local function segmentCorners(x1, y1, x2, y2, width1, width2)
 end
 
 local function addWoodFacet(facets, a, b, c, color)
-  facets[#facets + 1] = {
-    points = {a.x, a.y, b.x, b.y, c.x, c.y},
-    color = color,
-  }
+  facets[#facets + 1] = Lighting.toneFacet({a.x, a.y, b.x, b.y, c.x, c.y}, color)
 end
 
 local function addWoodSegment(facets, x1, y1, x2, y2, width1, width2,
@@ -475,6 +475,7 @@ function Tree.new(options)
   end
   self.crownTop, self.crownBottom = crownTop, crownBottom
   self.wood = makeWood(rng, self, options)
+  Lighting.shape(self.wood)
   return self
 end
 
@@ -484,6 +485,13 @@ local function drawSoftShadow(width)
     love.graphics.setColor(0.13, 0.15, 0.16, 0.018 + amount * 0.035)
     love.graphics.ellipse("fill", 0, 4, width + layer * 5, 5 + layer * 2)
   end
+end
+
+-- Recolours the tree for a unit light direction. The renderer calls this whenever its light
+-- differs from the one the tree was last lit by.
+function Tree:relight(lx, ly, lz)
+  for _, canopy in ipairs(self.canopies) do Lighting.relight(canopy.triangles, lx, ly, lz) end
+  Lighting.relight(self.wood, lx, ly, lz)
 end
 
 function Tree:draw(x, groundY, selected, fitScale, rendering)
@@ -501,21 +509,16 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
 
   love.graphics.push()
   love.graphics.translate(trunkTopX, self.canopyY)
-  if rendering and rendering.windShader then
-    rendering.windShader:send("elapsed", rendering.elapsed or 0)
-    rendering.windShader:send("strength", rendering.windStrength or 0)
-    rendering.windShader:send("phase", (self.seed % 997) / 71)
-    rendering.windShader:send("direction", rendering.windDirection or 0)
-    love.graphics.setShader(rendering.windShader)
-  end
-  if rendering and rendering.pixelWind then
+  -- Crowns move the same way in both render modes, on the CPU rather than in the wind shader;
+  -- pixel mode only adds snapping to its grid.
+  if rendering and (rendering.pixelWind or rendering.windShader) then
     -- The crown shears like a sheet of leaves: its base, where it meets the trunk, stays put,
     -- and every point above shifts sideways in proportion to its height. The shift is the same
     -- for the whole crown at a given height, so it leans as one piece rather than rippling.
     local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
     local phase = (self.seed % 997) / 71
     local breeze = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
-    local grid = rendering.pixelGrid or 3
+    local grid = rendering.pixelWind and (rendering.pixelGrid or 3) or nil
     local base, span = self.crownBottom, math.max(1, self.crownBottom - self.crownTop)
     -- Sideways travel at the very top of the crown. Still air sways evenly both ways; a wind
     -- direction leans the crown downwind, and gusts push it further rather than back.
@@ -528,7 +531,7 @@ function Tree:draw(x, groundY, selected, fitScale, rendering)
         for k = 1, 5, 2 do
           local vx, vy = canopy.x + points[k], canopy.y + points[k + 1]
           local offsetX = lean * clamp((base - vy) / span, 0, 1)
-          flat[k] = vx + math.floor(offsetX / grid + 0.5) * grid
+          flat[k] = vx + (grid and math.floor(offsetX / grid + 0.5) * grid or offsetX)
           flat[k + 1] = vy
         end
         love.graphics.setColor(triangle.color)

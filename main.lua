@@ -206,6 +206,16 @@ local function makeFonts()
   smallFont = love.graphics.newFont(12)
 end
 
+-- The light circles the scene in the screen plane: an angle in degrees (0 from the right, 90
+-- from below, 225 up and to the left) and a height towards the viewer. TREES_LIGHT sets the
+-- starting angle, for captures.
+local lightAngle = tonumber(os.getenv("TREES_LIGHT") or "") or math.deg(math.atan2(-0.62, -0.55)) % 360
+local lightHeight = 0.56
+local function applyLight()
+  local radians = math.rad(lightAngle)
+  renderer:setLight(math.cos(radians) * 0.83, math.sin(radians) * 0.83, lightHeight)
+end
+
 function love.load()
   love.graphics.setBackgroundColor(0.955, 0.948, 0.925)
   love.graphics.setLineStyle("smooth")
@@ -217,6 +227,7 @@ function love.load()
     pixelMode = pixelMode,
     pixelGrid = pixelScale,
   })
+  applyLight()
   if renderer.shaderError then
     print("Wind shader unavailable: " .. renderer.shaderError)
   end
@@ -303,6 +314,12 @@ function love.keypressed(key)
     renderer:setWindStrength(renderer.windStrength - 0.8)
   elseif key == "]" then
     renderer:setWindStrength(renderer.windStrength + 0.8)
+  elseif key == "," or key == "." then
+    lightAngle = (lightAngle + (key == "." and 22.5 or -22.5)) % 360
+    applyLight()
+  elseif key == "-" or key == "=" then
+    lightHeight = math.max(-0.4, math.min(2, lightHeight + (key == "=" and 0.2 or -0.2)))
+    applyLight()
   end
 end
 
@@ -323,9 +340,10 @@ local function drawHeader(width)
   local rendererLabel = pixelMode and "PIXEL" or "VECTOR"
   local wind = renderer.windEnabled
     and string.format("WIND %.1f", renderer.windStrength) or "WIND OFF"
-  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  S screenshot", 36, 59)
+  love.graphics.print("LEFT / RIGHT or A / D pages  ·  SPACE regenerate  ·  P render  ·  W wind  ·  , . light  ·  - = light height  ·  S screenshot", 36, 59)
   love.graphics.setColor(0.12, 0.38, 0.30, 1)
-  love.graphics.printf(rendererLabel .. "  ·  " .. wind, 0, 31, width - 35, "right")
+  local light = string.format("LIGHT %d°  ·  HEIGHT %.1f", lightAngle, lightHeight)
+  love.graphics.printf(rendererLabel .. "  ·  " .. wind .. "  ·  " .. light, 0, 31, width - 35, "right")
   pageRects={}
   local x=34
   for index,page in ipairs(pages) do

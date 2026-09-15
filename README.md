@@ -83,6 +83,7 @@ Controls:
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
 - `W`: toggle animated canopy wind
 - `[` / `]`: adjust wind strength
+- `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit
 
@@ -92,10 +93,11 @@ Controls:
 polytrees/
   init.lua              public API
   options.lua           defaults and validation
-  renderer.lua          animation and shader state
+  renderer.lua          animation, light and shader state
+  lighting.lua          facet normals and relighting for a light direction
   nature.lua            bush, flower, rock, and mineral generators
   tree.lua              deterministic geometry and drawing
-  shaders/wind.glsl     canopy vertex shader
+  shaders/wind.glsl     bush and flower vertex shader
 docs/
   API.md                integration reference
   gallery.gif           generated visual overview

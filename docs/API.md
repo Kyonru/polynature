@@ -46,7 +46,22 @@ loads the bundled shader. One renderer can draw any number of trees.
 `scale` (additional scale multiplier) and `selected` (selection outline).
 
 `renderer:update(dt)` advances wind time. The renderer also exposes
-`setWindEnabled`, `toggleWind`, `setWindStrength`, `setWindDirection`, and `setPixelMode`.
+`setWindEnabled`, `toggleWind`, `setWindStrength`, `setWindDirection`, `setLight`, `getLight`, and `setPixelMode`.
+
+### Lighting
+
+Every facet of every asset keeps a base colour and a surface direction, and is coloured by how
+squarely it faces the renderer's light. `renderer:setLight(x, y, z)` sets where the light comes
+from, in screen space: x to the right, y down, z towards the viewer; only the direction counts.
+The default, about `(-0.55, -0.62, 0.56)`, is up and to the left, in front of the scene. A light
+with a negative z sits behind the scene and leaves the front faces dim.
+
+Tree crowns are lit from their real facet geometry. Trunks, bushes, flowers, rocks and minerals
+are shaded by hand; each hand-picked tone is turned into a tilt towards the default light, so
+under the default light they look exactly as authored and under any other their bright and dark
+sides turn with it. An asset is recoloured when it is drawn with a light different from the one
+it was last lit by, so a still light costs nothing and a moving one recolours each asset once per
+change. Assets drawn with `object:draw` directly keep the default lighting.
 
 ## Tree options
 
@@ -83,8 +98,9 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | --- | --- | --- |
 | `windEnabled` | `true` | Enables canopy movement |
 | `windStrength` | `3.2` | Wind amplitude, clamped from 0 to 12 |
+| `light` | `{x = -0.55, y = -0.62, z = 0.56}` | Direction the light comes from, as `{x, y, z}` or `{x =, y =, z =}`; see Lighting |
 | `windDirection` | `0` | -1 to 1: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further |
-| `pixelMode` | `false` | Uses grid-snapped rather than shader movement |
+| `pixelMode` | `false` | Snaps wind movement to `pixelGrid`; tree crowns move the same way in both modes, bushes and flowers use the shader outside pixel mode |
 | `pixelGrid` | `3` | Snap interval for pixel-mode wind |
 | `shaderPath` | bundled path | Override for unusual project layouts |
 

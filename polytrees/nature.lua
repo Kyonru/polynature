@@ -1,3 +1,5 @@
+local Lighting = require("polytrees.lighting")
+
 local Nature = {}
 Nature.__index = Nature
 
@@ -28,12 +30,15 @@ local defaults = {
 }
 
 local function mix(a,b,t) return a+(b-a)*t end
+-- A shaded colour remembers the colour and tone it came from, so a facet made from it can be
+-- relit (see lighting.lua).
 local function shade(color, amount)
   local target = amount >= 0 and 1 or 0
   local strength = math.abs(amount)
   return {
     mix(color[1],target,strength), mix(color[2],target,strength),
     mix(color[3],target,strength), color[4] or 1,
+    base=color, tone=amount,
   }
 end
 
@@ -112,7 +117,7 @@ end
 
 local function range(rng,a,b) return a+(b-a)*rng:random() end
 local function facet(list,color,...)
-  list[#list+1]={color=color,points={...}}
+  list[#list+1]=Lighting.toneFacet({...},color)
 end
 
 local function makeBlob(rng,width,height,sectors,color)
@@ -260,7 +265,13 @@ local function appendTranslatedFacets(target,source,x,y)
       points[#points+1]=sourceFacet.points[index]+x
       points[#points+1]=sourceFacet.points[index+1]+y
     end
-    target[#target+1]={color=sourceFacet.color,points=points}
+    local moved={}
+    for key,value in pairs(sourceFacet) do moved[key]=value end
+    -- Its own colour, since relighting writes into it.
+    local c=sourceFacet.color
+    moved.color={c[1],c[2],c[3],c[4]}
+    moved.points=points
+    target[#target+1]=moved
   end
 end
 
@@ -599,7 +610,21 @@ function Nature.new(kind,options)
     rigidGroups={},
   },Nature)
   builders[kind](love.math.newRandomGenerator(o.seed),o,self)
+  -- Shaped once everything is built, so facets from different builders that meet form one part.
+  Lighting.shape(self.static)
+  for _,group in ipairs(self.animated) do Lighting.shape(group.facets) end
+  for _,group in ipairs(self.flexible) do Lighting.shape(group.facets) end
+  for _,group in ipairs(self.rigidGroups) do Lighting.shape(group.facets) end
   return self
+end
+
+-- Recolours every facet for a unit light direction. The renderer calls this whenever its light
+-- differs from the one the asset was last lit by.
+function Nature:relight(lx,ly,lz)
+  Lighting.relight(self.static,lx,ly,lz)
+  for _,group in ipairs(self.animated) do Lighting.relight(group.facets,lx,ly,lz) end
+  for _,group in ipairs(self.flexible) do Lighting.relight(group.facets,lx,ly,lz) end
+  for _,group in ipairs(self.rigidGroups) do Lighting.relight(group.facets,lx,ly,lz) end
 end
 
 local function drawFacets(facets)
