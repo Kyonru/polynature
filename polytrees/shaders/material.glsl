@@ -30,6 +30,11 @@ attribute vec2 FacetSway;
 uniform float batched;
 uniform float directionY;
 
+// Tree clumps: outside batches, a tree's FacetSway holds each clump's own phase and how far it sways
+// (0 for wood), so every clump moves a little on its own over the crown's bend, as bush lobes do.
+// `clumpSway` scales it and is 0 without wind.
+uniform float clumpSway;
+
 // Seasons, from Materials.seasonValues, act on what a facet is made of (FacetMaterial: 0 wood,
 // stone and the rest, 1 broadleaf foliage, 2 evergreen, 3 grass and herbs, 4 blooms). Spring
 // freshens broadleaf crowns; autumn turns them, facet by facet; `seasonBare` is the share of their
@@ -148,6 +153,17 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
     }
     if (windMode == 3) {
         vec2 offset = topLean * clamp(FacetHeight / max(heightSpan, 0.0001), 0.0, 1.0);
+        if (grid > 0.0) offset = floor(offset / grid + 0.5) * grid;
+        vertex_position.xy += offset;
+    }
+    if (batched < 0.5 && clumpSway > 0.0 && FacetSway.y > 0.0) {
+        float t = FacetSway.x + phase;
+        float wave = sin(elapsed * 1.9 + t) + sin(elapsed * 0.83 + t * 1.7) * 0.45;
+        float sway = wave * (1.0 - abs(direction)) * 0.8 + direction * (0.5 + 0.3 * wave);
+        float amount = strength * clumpSway * FacetSway.y;
+        vec2 offset = topView > 0.5
+            ? vec2(sway, sin(elapsed * 1.6 + t * 0.9) * 0.8) * amount * share
+            : vec2(sway, sin(elapsed * 2.3 + t * 1.3) * 0.35) * amount;
         if (grid > 0.0) offset = floor(offset / grid + 0.5) * grid;
         vertex_position.xy += offset;
     }

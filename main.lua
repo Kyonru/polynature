@@ -67,11 +67,14 @@ end
 local function bushPresets()
   local result={}
   for index=1,24 do
-    result[index]={kind="bush",name="Shrub "..index,
+    local style=({"mound","spreading","upright"})[(index-1)%3+1]
+    local berries={{0.80,0.14,0.20,1},{0.30,0.26,0.62,1},{0.96,0.62,0.12,1}}
+    result[index]={kind="bush",name=style:gsub("^%l",string.upper).." "..index,
       color=colors[(index+1)%#colors+1],width=58+(index*13)%40,
       height=29+(index*7)%27,lobes=1+(index-1)%5,sectors=6+index%7,
       stemWidth=1.2+(index%5)*0.45,shadow=index%8~=0,
-      stemColor={0.27,0.20,0.10,1}}
+      stemColor={0.27,0.20,0.10,1},style=style,
+      berries=index%4==0 and 9 or 0,berryColor=berries[(index/4-1)%3+1]}
   end
   return result
 end
@@ -678,14 +681,16 @@ function love.mousemoved(x, y)
   for index, rect in ipairs(pageRects) do
     if inside(rect, x, y) then hoveredPage = index; break end
   end
-  for index, rect in ipairs(headerRects.controls) do
+  for index in ipairs(controls) do
+    local rect = headerRects.controls[index]
     if inside(rect, x, y) then hoveredControl = index; break end
   end
   hovered = treeAt(x, y)
 end
 
 function love.mousepressed(x, y, button)
-  for index, rect in ipairs(headerRects.controls) do
+  for index in ipairs(controls) do
+    local rect = headerRects.controls[index]
     if inside(rect, x, y) then
       if button == 1 or button == 2 then controls[index].step(button == 1 and 1 or -1) end
       return

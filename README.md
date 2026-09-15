@@ -189,4 +189,5 @@ Scenes draw one asset at a time unless batched. A batched scene (`scatter({batch
 merges its assets into chunked meshes whose plants still sway on the GPU: in a 3,000 × 1,600
 top-view forest of 5,000 assets, drawing drops from 37 ms and 10,000 draw calls a frame to 4.5 ms
 and 140; a 3,000-wide side-view meadow of 340 assets drops from 4.1 ms to 0.8 ms. Batched
-plants do not react to pushers; `batch = "static"` batches only what never moves.
+plants take no pushers and batched trees sway as a whole rather than clump by clump;
+`batch = "static"` batches only what never moves, keeping both.

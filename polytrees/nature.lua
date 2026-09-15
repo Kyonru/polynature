@@ -15,7 +15,7 @@ local defaults = {
   bush = {
     seed=1, name="Bush", color={0.24,0.50,0.16,1}, width=72, height=42,
     lobes=3, sectors=8, scale=1, shadow=true, stemWidth=2,
-    stemColor={0.30,0.20,0.11,1},
+    stemColor={0.30,0.20,0.11,1}, style="mound", berries=0, berryColor={0.80,0.14,0.20,1},
   },
   flower = {
     seed=1, name="Flower", color={0.94,0.24,0.45,1}, centerColor={1,0.68,0.08,1},
@@ -62,6 +62,7 @@ local defaults = {
 
 -- The styles each kind accepts, for kinds whose builders branch on style.
 local styleNames = {
+  bush={"mound","spreading","upright"},
   mushroom={"round","flat","cone"},
   log={"log","stump"},
   cactus={"saguaro","barrel","prickly"},
@@ -163,6 +164,9 @@ local function normalize(kind, input)
     if result[key]~=nil then assert(type(result[key])=="boolean",key.." must be boolean") end
   end
   if result.arms then assert(type(result.arms)=="number" and result.arms>=0,"arms must be zero or greater") end
+  if result.berries then
+    assert(type(result.berries)=="number" and result.berries>=0,"berries must be zero or greater")
+  end
   if result.moss then
     assert(type(result.moss)=="number" and result.moss>=0 and result.moss<=1,"moss must be between 0 and 1")
   end
@@ -191,48 +195,102 @@ local function facet(list,color,...)
   list[#list+1]=Lighting.toneFacet({...},color)
 end
 
--- Bush lobes are built by makeLobe, defined below with the triangulation helpers it needs.
+-- Bush lobes are built by makeLobe, defined below with the triangulation helpers it needs, and
+-- placed with appendTranslatedFacets, defined below with the flower helpers.
 local makeLobe
+local appendTranslatedFacets
 -- The light's share of a lobe facet's shade, before its colour noise.
 local lobeLimit={-0.48,0.34}
 
+-- A bush's size for its style: a spreading shrub is wide and low, an upright one narrow and tall.
+local function bushSize(o)
+  if o.style=="upright" then return o.width*0.72,o.height*1.35 end
+  -- Never thinner than about a third of its width, so a wide, short bush is still a shrub, not a mat.
+  local width,height=o.width,o.height
+  if o.style=="spreading" then width,height=width*1.3,height*0.85 end
+  return width,math.max(height,width*0.34)
+end
+
+-- Berries: small bright drops on a lobe's upper half, in the lobe's own coordinates, so they sway
+-- with it. They are blooms to the seasons, falling as winter comes.
+local function addBerries(facets,rng,o,count,lobeWidth,lobeHeight,size)
+  for _=1,count do
+    local a=range(rng,math.pi*1.05,math.pi*1.95)
+    local d=range(rng,0.15,0.8)
+    local bx,by=math.cos(a)*lobeWidth*0.36*d,math.sin(a)*lobeHeight*0.36*d
+    facet(facets,shade(o.berryColor,range(rng,0,0.18)),bx,by-size,bx-size,by,bx,by+size,bx+size,by)
+    facets[#facets].material=4
+  end
+end
+
 local function makeBush(rng,o,item)
-  -- Lobes spread along a low arc, biggest and highest in the middle. Every other lobe sits a
-  -- little higher and darker behind the rest and is drawn first, so the bush has depth.
+  -- A shrub from the side: a dark inner mass reaching the ground, a row of foliage lobes resting on
+  -- it and overlapping, and on fuller bushes smaller lobes piled on top. Lobes further back sit
+  -- darker behind the rest, so the bush has depth.
+  local width,height=bushSize(o)
   local used=math.max(1,math.min(o.lobes,7))
+  -- The shade inside the bush, which grounds it.
+  local innerHeight=height*0.8
+  appendTranslatedFacets(item.static,makeLobe(rng,width*0.84,innerHeight,o.sectors,shade(o.color,-0.3)),
+    0,-innerHeight*0.3)
+  -- A few twigs showing at the foot.
+  local twigs=math.min(3,used)
+  for index=1,twigs do
+    local x=(index-(twigs+1)/2)*width*0.14
+    local stemWidth=o.stemWidth*range(rng,0.7,1.1)
+    facet(item.static,shade(o.stemColor,index%2==0 and 0.1 or -0.12),x-stemWidth,0,x+stemWidth,0,
+      x+range(rng,-2,2),-height*0.22)
+  end
+  local upright=o.style=="upright"
+  local lower=upright and math.min(used,2) or (used<=3 and used or math.ceil(used*0.6))
   local lobes={}
-  for index=1,used do
-    local t=used==1 and 0.5 or (index-1)/(used-1)
-    -- 1 in the middle of the arc and still a good share at its ends, so no lobe ends up tiny.
+  for index=1,lower do
+    local t=lower==1 and 0.5 or (index-1)/(lower-1)
+    -- 1 in the middle of the row and still a good share at its ends, so no lobe ends up tiny.
     local middle=0.35+0.65*math.sin(t*math.pi)
-    local back=used>2 and index%2==0
-    local height=o.height*(0.62+0.38*middle)*range(rng,0.9,1.1)
-    lobes[index]={
-      -- Close enough that neighbouring lobes overlap, and low, so the foliage meets the ground.
-      -- The arc is narrower for fewer lobes, so a pair still overlaps.
-      x=(t-0.5)*o.width*math.min(0.5,0.18*used)+range(rng,-o.width*0.04,o.width*0.04),
-      y=-height*0.36-o.height*(0.08*middle+(back and 0.12 or 0))+range(rng,-1.5,1.5),
-      width=o.width*(0.5+0.28*middle)*range(rng,0.9,1.1),
-      height=height,
-      back=back,
+    -- A lobe rises about 0.8 of its own height above its centre, so the middle one, at 1.2 heights,
+    -- brings the bush up to its full height.
+    local lobeHeight=height*(0.8+0.42*middle)*range(rng,0.9,1.1)
+    lobes[#lobes+1]={
+      x=(t-0.5)*width*(lower==1 and 0 or 0.56)+range(rng,-width*0.04,width*0.04),
+      -- Low enough that the flattened underside rests on the ground.
+      y=-lobeHeight*0.3,
+      width=width*(0.46+0.14*middle)*range(rng,0.9,1.1),
+      height=lobeHeight,
+      back=lower>2 and index%2==0,
     }
+  end
+  -- The lower row's highest point; lobes piled on top overlap it rather than float above it. A lobe
+  -- reaches about 0.8 of its height above its centre.
+  local rowTop=0
+  for _,lobe in ipairs(lobes) do rowTop=math.max(rowTop,-lobe.y+lobe.height*0.5) end
+  for index=1,used-lower do
+    local tier=upright and (index%2==0 and 2 or 1) or 1
+    local lobeHeight=height*range(rng,0.5,0.66)
+    lobes[#lobes+1]={x=range(rng,-width*0.2,width*0.2),y=-(rowTop*(0.72+0.28*(tier-1))+lobeHeight*0.1*tier),
+      width=width*range(rng,0.36,0.48),height=lobeHeight,back=false,top=true}
   end
   table.sort(lobes,function(a,b)
     if a.back~=b.back then return a.back end
+    if (a.top or false)~=(b.top or false) then return not a.top end
     return a.x<b.x
   end)
+  local front=0
+  for _,lobe in ipairs(lobes) do if not lobe.back then front=front+1 end end
+  local berrySize=math.max(1.3,width*0.03)
   for index,lobe in ipairs(lobes) do
-    local stemWidth=o.stemWidth*range(rng,0.82,1.18)
-    facet(item.static,shade(o.stemColor,index%2==0 and 0.12 or -0.10),
-      -stemWidth,0,stemWidth,0,lobe.x+stemWidth,lobe.y+o.height*0.18,
-      lobe.x-stemWidth,lobe.y+o.height*0.18)
-    item.animated[#item.animated+1]={x=lobe.x,y=lobe.y,
-      facets=makeLobe(rng,lobe.width,lobe.height,o.sectors,
-        shade(o.color,lobe.back and -0.10 or range(rng,-0.03,0.07)))}
+    local tone=lobe.back and -0.12 or (lobe.top and range(rng,0.02,0.1) or range(rng,-0.04,0.05))
+    local facets=makeLobe(rng,lobe.width,lobe.height,o.sectors,shade(o.color,tone))
+    if o.berries>0 and not lobe.back then
+      -- The berries spread over the front lobes, the first ones taking any left over.
+      local count=math.floor(o.berries/front)+((index<=o.berries%front) and 1 or 0)
+      addBerries(facets,rng,o,count,lobe.width,lobe.height,berrySize)
+    end
+    item.animated[#item.animated+1]={x=lobe.x,y=lobe.y,facets=facets}
   end
-  item.shadowWidth=o.width*0.48
-  item.selectY=-o.height*0.42
-  item.selectRadius=math.max(o.width,o.height)*0.55
+  item.shadowWidth=width*0.5
+  item.selectY=-height*0.42
+  item.selectRadius=math.max(width,height)*0.55
 end
 
 local function addPetal(list,rng,color,angle,length,width,originX,originY)
@@ -325,18 +383,22 @@ local function spikeBloom(rng,o,size)
   return facets
 end
 
--- Dandelion-like: a ball of fine spokes around a small heart.
+-- Dandelion-like: a seed head of fine spokes, each ending in a pale tuft, around a small heart.
 local function puffBloom(rng,o,size)
   local facets={}
-  local count=scaled(math.max(10,o.petals*2),5)
+  local count=scaled(math.max(14,o.petals*2),6)
   for index=1,count do
-    local angle=(index-1)/count*tau+range(rng,-0.08,0.08)
-    local length=size*0.85*range(rng,0.8,1.05)
+    local angle=(index-1)/count*tau+range(rng,-0.06,0.06)
+    local length=size*0.8*range(rng,0.85,1.0)
     local c,s=math.cos(angle),math.sin(angle)
-    local width=size*0.07
-    facet(facets,shade(o.color,range(rng,-0.12,0.18)),-s*width,c*width,s*width,-c*width,c*length,s*length)
+    local width=size*0.035
+    facet(facets,shade(o.color,range(rng,-0.22,-0.02)),-s*width,c*width,s*width,-c*width,c*length*0.8,s*length*0.8)
+    local tipX,tipY=c*length,s*length
+    local tuft=size*0.11
+    facet(facets,shade(o.color,range(rng,0.12,0.32)),c*length*0.76,s*length*0.76,tipX-s*tuft,tipY+c*tuft,
+      tipX+c*tuft*0.6,tipY+s*tuft*0.6,tipX+s*tuft,tipY-c*tuft)
   end
-  local heart=makeLobe(rng,size*0.34,size*0.3,6,o.centerColor)
+  local heart=makeLobe(rng,size*0.26,size*0.24,6,o.centerColor)
   for _,triangle in ipairs(heart) do facets[#facets+1]=triangle end
   return facets
 end
@@ -364,16 +426,23 @@ local flowerBuilders={
   bud=budBloom,
 }
 
-local function addLeaf(facets,rng,o,x,y,side,size)
-  local tipX=x+side*size
-  local tipY=y-size*range(rng,0.30,0.52)
-  local midX=x+side*size*0.48
-  local midY=y-size*0.04
-  facet(facets,shade(o.stemColor,0.14),x,y,tipX,tipY,midX,midY)
-  facet(facets,shade(o.stemColor,-0.13),x,y,midX,midY,x+side*size*0.80,y+size*0.12)
+-- A slender pointed leaf from (x, y), angled up and out to `side` by between `angleLow` and
+-- `angleHigh` radians from upright, arching back down towards its tip, and split along its midrib
+-- into a lit upper half and a shaded lower one.
+local function addLeaf(facets,rng,o,x,y,side,size,angleLow,angleHigh)
+  local angle=range(rng,angleLow or 0.6,angleHigh or 0.95)
+  local dx,dy=math.sin(angle)*side,-math.cos(angle)
+  local length=size*range(rng,1.05,1.3)
+  local width=length*range(rng,0.2,0.26)
+  local tipX,tipY=x+dx*length,y+dy*length+length*0.22
+  local midX,midY=x+dx*length*0.48,y+dy*length*0.48
+  local nx,ny=-dy,dx
+  if ny>0 then nx,ny=-nx,-ny end
+  facet(facets,shade(o.stemColor,0.16),x,y,midX+nx*width,midY+ny*width,tipX,tipY)
+  facet(facets,shade(o.stemColor,-0.12),x,y,tipX,tipY,midX-nx*width,midY-ny*width)
 end
 
-local function appendTranslatedFacets(target,source,x,y)
+appendTranslatedFacets=function(target,source,x,y)
   for _,sourceFacet in ipairs(source) do
     local points={}
     for index=1,#sourceFacet.points,2 do
@@ -390,16 +459,20 @@ local function appendTranslatedFacets(target,source,x,y)
   end
 end
 
-local function addStem(facets,o,x,topY,width,index)
+-- A stem from the ground at x up to topY, tapering, and curving `bend` to one side by its top, most
+-- of the curve near the top.
+local function addStem(facets,o,x,topY,width,index,bend)
+  bend=bend or 0
   local segments=scaled(5,2)
   for segment=1,segments do
     local lower=(segment-1)/segments
     local upper=segment/segments
+    local lowerX,upperX=x+bend*lower*lower,x+bend*upper*upper
     local lowerWidth=mix(width,1,lower)
     local upperWidth=mix(width,1,upper)
     facet(facets,shade(o.stemColor,(segment+index)%2==0 and 0.06 or -0.06),
-      x-lowerWidth,topY*lower,x+lowerWidth,topY*lower,
-      x+upperWidth,topY*upper,x-upperWidth,topY*upper)
+      lowerX-lowerWidth,topY*lower,lowerX+lowerWidth,topY*lower,
+      upperX+upperWidth,topY*upper,upperX-upperWidth,topY*upper)
   end
 end
 
@@ -412,13 +485,23 @@ local function makeFlower(rng,o,item)
     local topY=-stemHeight
     local stemWidth=o.stemWidth*range(rng,0.82,1.18)
     local plant={facets={},height=stemHeight,phase=index*1.37,flex=o.windFlex}
-    addStem(plant.facets,o,x,topY,stemWidth,index)
+    -- Stems curve gently, and in a patch the outer ones lean outwards.
+    local bend=(range(rng,-1,1)*0.1+(count>1 and (amount-0.5)*0.25 or 0))*stemHeight
+    addStem(plant.facets,o,x,topY,stemWidth,index,bend)
+    -- A pair of long leaves at the foot of the patch's middle stem.
+    if o.leaves>0 and index==math.ceil(count/2) then
+      for _,side in ipairs({-1,1}) do
+        addLeaf(plant.facets,rng,o,x,-1,side,o.bloomSize*o.leafSize*range(rng,1.0,1.3),1.05,1.3)
+      end
+    end
     local firstSide=index%2==0 and 1 or -1
     for leafIndex=1,math.min(o.leaves,4) do
-      local amount=leafIndex/(math.min(o.leaves,4)+1)
-      local leafY=-stemHeight*mix(0.25,0.62,amount)
+      local along=leafIndex/(math.min(o.leaves,4)+1)
+      local leafY=-stemHeight*mix(0.25,0.62,along)
+      -- On the stem's curve, which bends by the square of the height.
+      local share=-leafY/stemHeight
       local side=leafIndex%2==0 and -firstSide or firstSide
-      addLeaf(plant.facets,rng,o,x,leafY,side,
+      addLeaf(plant.facets,rng,o,x+bend*share*share,leafY,side,
         o.bloomSize*o.leafSize*range(rng,0.82,1.08))
     end
     local size=o.bloomSize*range(rng,0.82,1.12)
@@ -426,8 +509,10 @@ local function makeFlower(rng,o,item)
     local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
     -- In a patch, some stems off the middle carry a bud that has not opened yet.
     if count>1 and index~=math.ceil(count/2) and rng:random()<0.22 then style="bud" end
+    -- A tulip's cup is broad, so it is kept a little smaller to balance its stem.
+    if style=="tulip" then size=size*0.8 end
     local bloomFrom=#plant.facets+1
-    appendTranslatedFacets(plant.facets,flowerBuilders[style](rng,o,size),x,topY)
+    appendTranslatedFacets(plant.facets,flowerBuilders[style](rng,o,size),x+bend,topY)
     for facetIndex=bloomFrom,#plant.facets do plant.facets[facetIndex].material=4 end
     item.flexible[#item.flexible+1]=plant
   end
@@ -873,6 +958,11 @@ local function recenter(item)
 end
 
 local function makeTopBush(rng,o,item)
+  -- The style's size, from above too: a spreading shrub covers more ground, an upright one less.
+  if o.style~="mound" then
+    local width,height=bushSize(o)
+    o=setmetatable({width=width,height=height},{__index=o})
+  end
   local used=math.max(1,math.min(o.lobes,7))
   local lobes={}
   for index=1,used do
@@ -890,6 +980,17 @@ local function makeTopBush(rng,o,item)
     local facets=makeLobe(rng,lobe.size,lobe.size,o.sectors,shade(o.color,range(rng,-0.06,0.06)),
       {base=lobe.base,thickness=lobe.thickness})
     appendTranslatedFacets(item.static,facets,lobe.x,lobe.y)
+  end
+  -- Berries on the highest lobes, drawn last, at their tops.
+  for _=1,o.berries do
+    local lobe=lobes[#lobes-rng:random(0,math.min(2,#lobes-1))]
+    local a,d=range(rng,0,tau),lobe.size*range(rng,0.05,0.38)
+    local bx,by=lobe.x+math.cos(a)*d,lobe.y+math.sin(a)*d
+    local size=math.max(1.3,o.width*0.03)
+    local top=lobe.base+lobe.thickness*0.9
+    facet(item.static,shade(o.berryColor,range(rng,0,0.18)),bx,by-size,bx-size,by,bx,by+size,bx+size,by)
+    item.static[#item.static].heights={top,top,top,top}
+    item.static[#item.static].material=4
   end
   item.shadowWidth=o.width*0.5
   item.selectY,item.selectRadius=0,o.width*0.6
@@ -1048,7 +1149,7 @@ end
 -- An upright ribbed column from `bottom` up to `top`, lit on its left, with a round top.
 local function column(list,color,x0,x1,bottom,top)
   local w=x1-x0
-  for _,rib in ipairs({{0,0.34,0.16},{0.34,0.66,0.02},{0.66,1,-0.18}}) do
+  for _,rib in ipairs({{0,0.25,0.2},{0.25,0.5,0.08},{0.5,0.75,-0.05},{0.75,1,-0.2}}) do
     facet(list,shade(color,rib[3]),x0+w*rib[1],bottom,x0+w*rib[2],bottom,x0+w*rib[2],top,x0+w*rib[1],top)
   end
   local cx=(x0+x1)*0.5
@@ -1059,6 +1160,42 @@ local function column(list,color,x0,x1,bottom,top)
   end
   for k=1,6 do
     facet(list,shade(color,0.2-0.36*(k-0.5)/6),cx,top,points[k][1],points[k][2],points[k+1][1],points[k+1][2])
+  end
+end
+
+-- A saguaro arm from the side: a tube that leaves the trunk, turns up through a quarter circle and
+-- rises to a round top, each half lit by the way it faces.
+local function saguaroArm(list,color,trunkWidth,arm)
+  local side,w,r=arm.side,arm.width,arm.radius
+  local cx,cy=side*trunkWidth*0.3,-(arm.y+r)
+  local path={}
+  local steps=scaled(5,3)
+  for k=0,steps do
+    local a=k/steps*math.pi*0.5
+    path[#path+1]={cx+side*math.sin(a)*r,cy+math.cos(a)*r}
+  end
+  path[#path+1]={cx+side*r,-arm.top+w*0.5}
+  -- Normals averaged at each joint, so neighbouring segments meet without notches.
+  local normals={}
+  for k=1,#path do
+    local a,b=path[math.max(1,k-1)],path[math.min(#path,k+1)]
+    local dx,dy=b[1]-a[1],b[2]-a[2]
+    local d=math.max(0.001,math.sqrt(dx*dx+dy*dy))
+    normals[k]={-dy/d*w*0.5,dx/d*w*0.5}
+  end
+  for k=1,#path-1 do
+    local p,q,np,nq=path[k],path[k+1],normals[k],normals[k+1]
+    for _,half in ipairs({1,-1}) do
+      local hx,hy=(np[1]+nq[1])*0.5*half,(np[2]+nq[2])*0.5*half
+      local tone=math.max(-1,math.min(1,-(hx+hy)*0.7/(w*0.5)))*0.18
+      facet(list,shade(color,tone),p[1],p[2],q[1],q[2],q[1]+nq[1]*half,q[2]+nq[2]*half,p[1]+np[1]*half,p[2]+np[2]*half)
+    end
+  end
+  local tx,ty=path[#path][1],path[#path][2]
+  for k=1,6 do
+    local a0,a1=math.pi+(k-1)/6*math.pi,math.pi+k/6*math.pi
+    facet(list,shade(color,0.2-0.36*(k-0.5)/6),tx,ty,tx+math.cos(a0)*w*0.5,ty+math.sin(a0)*w*0.5,
+      tx+math.cos(a1)*w*0.5,ty+math.sin(a1)*w*0.5)
   end
 end
 
@@ -1454,50 +1591,52 @@ local function makeCactus(rng,o,item)
     return
   end
   if o.style=="prickly" then
-    -- Prickly pear: flat oval pads, each growing from the top edge of one below.
-    local pw,ph=tw*1.5,tw*1.9
-    local pads={{x=0,y=-ph*0.5,rot=0,size=1}}
-    for index=2,math.max(1,math.min(1+o.arms*2,6)) do
-      local parent=pads[math.floor(index/2)]
-      local side=index%2==0 and -1 or 1
-      local size=parent.size*range(rng,0.72,0.88)
-      local rot=parent.rot+side*range(rng,0.35,0.7)
-      local reach=ph*parent.size*0.5
-      local ax,ay=parent.x+math.sin(parent.rot+side*0.5)*reach,parent.y-math.cos(parent.rot+side*0.5)*reach
-      pads[index]={x=ax+math.sin(rot)*ph*size*0.45,y=ay-math.cos(rot)*ph*size*0.45,rot=rot,size=size}
+    -- Prickly pear: oval pads, each sprouting from the rim of an earlier one. The seed picks how many
+    -- pads there are, how round they are and where each sprouts, so every plant has its own shape.
+    local ph=tw*range(rng,1.7,2.2)
+    local roundness=range(rng,0.62,0.95)
+    local count=math.max(1,math.min(math.floor(o.arms*2+1+rng:random(-1,2)),9))
+    local pads={{x=range(rng,-tw*0.2,tw*0.2),y=-ph*0.48,rot=range(rng,-0.25,0.25),size=1}}
+    for index=2,count do
+      local parent=pads[rng:random(math.max(1,index-3),index-1)]
+      -- Pads lean out but keep growing upwards, so a plant does not sprawl along the ground.
+      local turn=range(rng,0.2,0.75)*(rng:random()<0.5 and -1 or 1)
+      local rot=math.max(-0.9,math.min(0.9,parent.rot+turn))
+      local size=parent.size*range(rng,0.62,0.92)
+      local reach=ph*parent.size*0.46
+      local ax=parent.x+math.sin(parent.rot+turn*0.8)*reach
+      local ay=parent.y-math.cos(parent.rot+turn*0.8)*reach
+      pads[index]={x=ax+math.sin(rot)*ph*size*0.42,y=math.min(ay-math.cos(rot)*ph*size*0.42,-ph*size*0.45),
+        rot=rot,size=size}
     end
     for _,pad in ipairs(pads) do
-      oval(item.static,o.color,pad.x,pad.y,pw*0.5*pad.size,ph*0.5*pad.size,pad.rot,scaled(10,6),0.2)
+      oval(item.static,shade(o.color,range(rng,-0.06,0.06)),pad.x,pad.y,ph*roundness*0.5*pad.size,ph*0.5*pad.size,
+        pad.rot,scaled(10,6),0.2)
     end
     if o.bloom then
       for index=2,#pads do
         local pad=pads[index]
-        smallBloom(item.static,rng,o.flowerColor,pad.x+math.sin(pad.rot)*ph*pad.size*0.5,
-          pad.y-math.cos(pad.rot)*ph*pad.size*0.5,pw*0.16)
+        if rng:random()<0.7 then
+          smallBloom(item.static,rng,o.flowerColor,pad.x+math.sin(pad.rot)*ph*pad.size*0.5,
+            pad.y-math.cos(pad.rot)*ph*pad.size*0.5,ph*0.12)
+        end
       end
     end
-    item.shadowWidth=pw*0.9
+    item.shadowWidth=ph*0.8
     item.selectY=-ph
     item.selectRadius=ph*1.1
     return
   end
-  -- Saguaro: a ribbed trunk with arms that bend up from its sides.
+  -- Saguaro: a ribbed trunk, with arms at staggered heights that curve up from its sides.
   local arms={}
-  for index=1,math.max(0,math.min(o.arms,3)) do
-    local side=index%2==1 and 1 or -1
-    if index==3 then side=rng:random()<0.5 and -1 or 1 end
-    arms[index]={side=side,y=h*range(rng,0.32,0.58),reach=tw*range(rng,0.9,1.3),top=h*range(rng,0.62,0.85),
-      width=tw*0.72}
+  local firstSide=rng:random()<0.5 and -1 or 1
+  for index=1,math.max(0,math.min(math.floor(o.arms),3)) do
+    local radius=tw*range(rng,0.55,0.8)
+    local y=h*range(rng,0.3,0.42)+(index-1)*h*0.1
+    arms[index]={side=index%2==1 and firstSide or -firstSide,width=tw*range(rng,0.56,0.68),radius=radius,y=y,
+      top=math.min(h*0.86,y+radius+h*range(rng,0.14,0.3))}
   end
-  for _,arm in ipairs(arms) do
-    local innerX,outerX=arm.side*tw*0.4,arm.side*(tw*0.5+arm.reach)
-    local x0,x1=math.min(innerX,outerX),math.max(innerX,outerX)
-    local bottom=-arm.y+arm.width*0.5
-    facet(item.static,shade(o.color,0.14),x0,bottom-arm.width,x1,bottom-arm.width,x1,bottom-arm.width*0.45,
-      x0,bottom-arm.width*0.45)
-    facet(item.static,shade(o.color,-0.14),x0,bottom-arm.width*0.45,x1,bottom-arm.width*0.45,x1,bottom,x0,bottom)
-    column(item.static,o.color,outerX-arm.width*0.5,outerX+arm.width*0.5,bottom,-arm.top)
-  end
+  for _,arm in ipairs(arms) do saguaroArm(item.static,o.color,tw,arm) end
   column(item.static,o.color,-tw*0.5,tw*0.5,0,-h+tw*0.5)
   if o.bloom then smallBloom(item.static,rng,o.flowerColor,range(rng,-tw*0.1,tw*0.1),-h,tw*0.32) end
   item.shadowWidth=tw*(#arms>0 and 1.6 or 0.8)
@@ -1516,24 +1655,45 @@ local function makeTopCactus(rng,o,item)
       end
     end
   elseif o.style=="prickly" then
-    for index=1,math.max(1,math.min(1+o.arms*2,6)) do
-      local a=index*2.4+range(rng,-0.3,0.3)
-      local d=index==1 and 0 or tw*range(rng,0.6,1.1)
-      local top=tw*1.9*(index==1 and 1 or 1.4)
-      oval(item.static,o.color,math.cos(a)*d,math.sin(a)*d,tw*0.75,tw*0.26,a+math.pi*0.5,scaled(8,6),0.16,top,top*0.85)
-      if o.bloom and index>1 then
-        smallBloom(item.static,rng,o.flowerColor,math.cos(a)*(d+tw*0.5),math.sin(a)*(d+tw*0.5),tw*0.24,top+1)
+    -- Pads stand upright, so from above each is a slim oval; the seed scatters and turns them.
+    local roundness=range(rng,0.62,0.95)
+    local count=math.max(1,math.min(math.floor(o.arms*2+1+rng:random(-1,2)),9))
+    local pads={}
+    for index=1,count do
+      local a=range(rng,0,tau)
+      local d=index==1 and 0 or tw*range(rng,0.3,0.85)
+      local size=index==1 and 1 or range(rng,0.6,0.9)
+      pads[index]={x=math.cos(a)*d,y=math.sin(a)*d,rot=range(rng,0,math.pi),size=size,
+        top=tw*2*size*(index==1 and 1 or range(rng,0.9,1.5))}
+    end
+    table.sort(pads,function(p,q) return p.top<q.top end)
+    for _,pad in ipairs(pads) do
+      oval(item.static,o.color,pad.x,pad.y,tw*0.85*roundness*pad.size,tw*0.26*pad.size,pad.rot,scaled(8,6),0.16,
+        pad.top,pad.top*0.85)
+      if o.bloom and rng:random()<0.5 then
+        smallBloom(item.static,rng,o.flowerColor,pad.x,pad.y,tw*0.22,pad.top+1)
       end
     end
   else
-    for index=1,math.max(0,math.min(o.arms,3)) do
-      local a=index*2.2+range(rng,-0.4,0.4)
-      local reach=tw*range(rng,0.9,1.3)
+    -- Arms from above: tubes out from the trunk, ending in the round tops where they turn upwards.
+    local count=math.max(0,math.min(math.floor(o.arms),3))
+    local turn=range(rng,0,tau)
+    for index=1,count do
+      local a=turn+(index-1)*tau/math.max(2,count)+range(rng,-0.4,0.4)
       local c,s=math.cos(a),math.sin(a)
-      oval(item.static,o.color,c*(tw*0.6+reach*0.5),s*(tw*0.6+reach*0.5),reach*0.7,tw*0.42,a,8,0.12,h*0.45,h*0.4)
-      ribbedDisc(item.static,o.color,c*(tw*0.7+reach),s*(tw*0.7+reach),tw*0.52,h*range(rng,0.62,0.85),scaled(6,4))
+      local w=tw*range(rng,0.56,0.68)
+      local reach=tw*0.3+tw*range(rng,0.55,0.8)
+      local armY=h*range(rng,0.3,0.45)
+      local px,py=-s*w*0.5,c*w*0.5
+      for _,half in ipairs({1,-1}) do
+        local tone=math.max(-1,math.min(1,-(px+py)*half*0.7/(w*0.5)))*0.16
+        facet(item.static,shade(o.color,tone),c*tw*0.3,s*tw*0.3,c*reach,s*reach,c*reach+px*half,s*reach+py*half,
+          c*tw*0.3+px*half,s*tw*0.3+py*half)
+        item.static[#item.static].heights={armY+w*0.5,armY+w*0.5,armY,armY}
+      end
+      ribbedDisc(item.static,o.color,c*reach,s*reach,w*0.5,h*range(rng,0.6,0.82),scaled(6,4))
     end
-    ribbedDisc(item.static,o.color,0,0,tw*0.72,h,scaled(8,5))
+    ribbedDisc(item.static,o.color,0,0,tw*0.6,h,scaled(8,5))
     if o.bloom then smallBloom(item.static,rng,o.flowerColor,0,0,tw*0.4,h+1) end
   end
   item.shadowWidth=tw*(o.style=="saguaro" and 1.2 or 0.9)
@@ -1596,6 +1756,12 @@ local function makeGroundCover(rng,o,item,top)
       end
     end
     if top then setHeights(item.static,from,1.5) end
+  end
+  -- Ground cover lies on the ground: from above it has no height, so its shadow stays under it.
+  if top then
+    for _,piece in ipairs(item.static) do
+      for k in ipairs(piece.heights or {}) do piece.heights[k]=0 end
+    end
   end
   item.shadowWidth=o.width*0.45
   item.selectY=top and 0 or -o.height*0.5
@@ -1714,6 +1880,10 @@ local function drawShadow(width,top)
 end
 
 function Nature:draw(x,groundY,fitScale,rendering)
+  -- Ground cover lies flat, so its shadow would sit exactly under it: there is nothing to cast. (From
+  -- the side its pieces spread back through the depth of the ground, which the shadow pass would
+  -- otherwise read as height.)
+  if self.kind=="groundcover" and rendering and rendering.shadowPass then return end
   if not self.meshesBuilt then self:buildMeshes() end
   local material=rendering and rendering.material or Materials.default()
   local send=Materials.send
@@ -1844,7 +2014,8 @@ function Nature:batchParts(phase)
   end
   local seed=self.seed+(phase or 0)
   local top=self.view=="top"
-  local parts={{self.static,0,0,staticMaterial(self),sway={(seed%997)/71,top and swaying[self.kind] and 1 or 0}}}
+  local parts={{self.static,0,0,staticMaterial(self),sway={(seed%997)/71,top and swaying[self.kind] and 1 or 0},
+    flat=self.kind=="groundcover"}}
   for _,group in ipairs(self.rigidGroups) do parts[#parts+1]={group.facets,0,0,0,sway={0,0}} end
   for index,group in ipairs(self.flexible) do
     parts[#parts+1]={group.facets,0,0,staticMaterial(self),span=group.height,

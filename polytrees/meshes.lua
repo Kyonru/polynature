@@ -53,7 +53,8 @@ local function each(parts, emit)
         local height = heights and heights[(k + 1) / 2] or 0
         local value = material
         if span then
-          local above = top and height or math.max(0, -y)
+          -- Flat parts (ground cover) have no height, so their shadow stays under them.
+          local above = part.flat and 0 or top and height or math.max(0, -y)
           height = above * scale
           value = material + math.min(0.999, math.max(0, above / span))
         end
@@ -82,7 +83,8 @@ end
 -- A mesh handle for the parts, or nil when there is nothing to draw. A part's fourth value is what
 -- its facets are made of, for seasons and snow, unless a facet has its own `material`: 0 wood, stone
 -- and anything else, 1 broadleaf foliage, 2 evergreen foliage, 3 grass and herbs, 4 blooms.
--- `batched` builds a scene batch, with batch parts and the batch format.
+-- `batched` builds with the batch format, which adds each part's `sway`: scene batches (with batch
+-- parts) use it for every asset's wind, and trees for each clump's own phase.
 function Meshes.build(parts, batched)
   local count = vertexCount(parts)
   if count == 0 then return nil end

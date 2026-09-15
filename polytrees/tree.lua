@@ -167,17 +167,25 @@ local function makeCanopy(rng, style, baseColor, seed)
   -- The silhouette: the shape's outline, broken into soft lumps and flattened underneath.
   local outline = {}
   local count = math.max(6, math.floor(math.max(16, (style.sectors or 11) * 2) * detail + 0.5))
+  -- A spiky crown takes fewer, longer points, an even number so they alternate cleanly.
+  if style.shape == "spiky" and not style.top then
+    count = math.max(8, math.floor(math.max(10, style.sectors or 11) * detail + 0.5))
+    count = count + count % 2
+  end
   local lean = rng:random(-8, 8)
   local lobePhase = rng:random() * tau
   local lobeCount = rng:random(3, 5)
+  -- How deep the broad lobes cut: a wild crown is ragged, a round one nearly smooth.
+  local lobeDepth = ({wild = 0.17, broad = 0.14, droop = 0.12, round = 0.07, column = 0.08})[style.shape] or 0.1
+  if style.shape == "wild" then lobeCount = lobeCount + 1 end
   for index = 1, count do
     local angle = (index - 1) / count * tau + rng:random(-6, 6) / 100
     -- Broad lobes plus small bites, so the edge reads as clumps of leaves, not a gem.
     local radius = canopyRadius(style, angle) * 1.12
-      * (0.92 + 0.1 * math.sin(angle * lobeCount + lobePhase))
+      * (1 - lobeDepth * 0.8 + lobeDepth * math.sin(angle * lobeCount + lobePhase))
       * (index % 2 == 0 and rng:random(84, 96) or rng:random(98, 110)) / 100
     if style.shape == "spiky" then
-      radius = radius * (index % 2 == 0 and 0.74 or 1.1)
+      radius = radius * (index % 2 == 0 and 0.7 or 1.15)
     end
     local x, y = math.cos(angle) * radius, math.sin(angle) * radius
     -- From the side the underside is flattened and the shape bends; from above a crown stays round.
@@ -188,11 +196,32 @@ local function makeCanopy(rng, style, baseColor, seed)
         local vertical = clamp((y / height + 1) * 0.5, 0, 1)
         x = x * (0.18 + vertical * 0.95)
         y = y - height * 0.04
+      elseif style.shape == "umbrella" then
+        -- Wide and flat: a low dome over a flat underside.
+        x = x * 1.3
+        y = y < 0 and y * 0.62 or y * 0.4
+      elseif style.shape == "column" then
+        x, y = x * 0.64, y * 1.2
+      elseif style.shape == "pear" then
+        -- Narrow at the top, full at the bottom.
+        -- Measured over the crown's real span: its top reaches about 1.1 heights up, and its
+        -- flattened underside about 0.6 down.
+        x = x * mix(1.22, 0.42, clamp((-y / height + 0.6) / 1.7, 0, 1))
+      elseif style.shape == "broad" then
+        x, y = x * 1.22, y * 0.84
       elseif style.shape == "windswept" then
-        x = x + (-y / height) * width * 0.27
-        y = y + math.max(0, math.abs(x) / width - 0.30) * height * 0.12
+        -- Blown to one side: the crown streams downwind and its windward side is pared back.
+        if x < 0 then x = x * 0.72 end
+        x = x + (-y / height + 0.4) * width * 0.38
+        y = y + math.max(0, x / width - 0.2) * height * 0.22
       elseif style.shape == "droop" then
-        y = y + math.abs(x / width) ^ 1.7 * height * 0.24
+        -- Weeping: from the shoulders down, the outer edges fall away in a smooth curve, most at the
+        -- sides and not at all at the top, so the crown hangs like a curtain rather than a sail.
+        -- The middle of the underside lifts a little, so the hanging sides frame it.
+        local reach = clamp(math.abs(x) / (width * 1.05), 0, 1)
+        local lower = clamp((y / height + 0.45) / 0.6, 0, 1)
+        y = y + ((1 - math.cos(reach * math.pi * 0.5)) - (1 - reach) * 0.18) * lower * height
+        x = x * 1.08
       end
     end
     outline[index] = point(x, y)
@@ -209,14 +238,22 @@ local function makeCanopy(rng, style, baseColor, seed)
     end
   end
 
-  -- A few interior points kept well apart, so the facets come out large.
+  -- A few interior points kept well apart, so the facets come out large. They are sampled over the
+  -- outline's own bounds, since a shape may stretch the crown well past its width or height.
   local interior = {}
   local wanted = math.max(1, math.floor(math.max(6, (style.rings or 3) * 4 + rng:random(0, 4)) * detail + 0.5))
   local spacing = math.min(width, height) * 0.3 / math.sqrt(detail)
+  local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
+  for _, p in ipairs(outline) do
+    minX, maxX = math.min(minX, p.x), math.max(maxX, p.x)
+    minY, maxY = math.min(minY, p.y), math.max(maxY, p.y)
+  end
+  local middleX, middleY = (minX + maxX) * 0.5, (minY + maxY) * 0.5
+  local halfWidth, halfHeight = (maxX - minX) * 0.5, (maxY - minY) * 0.5
   for _ = 1, 240 do
     if #interior >= wanted then break end
-    local x = rng:random(-100, 100) / 100 * width * 0.85
-    local y = rng:random(-100, 100) / 100 * height * 0.85
+    local x = middleX + rng:random(-100, 100) / 100 * halfWidth * 0.85
+    local y = middleY + rng:random(-100, 100) / 100 * halfHeight * 0.85
     if insidePolygon(x, y, outline) then
       local clear = true
       for _, p in ipairs(interior) do
@@ -293,6 +330,12 @@ local function makeCanopy(rng, style, baseColor, seed)
   end
   return triangles
 end
+
+-- How far up the trunk each shape's crown underside sits, as a share of the trunk's height.
+local crownSeat = {
+  round = 0.45, umbrella = 0.85, column = 0.22, pear = 0.35, wild = 0.45, broad = 0.55,
+  droop = 0.5, conifer = 0.25, windswept = 0.5, spiky = 0.42,
+}
 
 local function copyStyle(style, overrides)
   local result = {}
@@ -419,7 +462,8 @@ local function makeForkedWood(rng, tree, options)
     local startX = mix(lowerX, forkX,
       clamp((startY - lowerY) / (forkY - lowerY), 0, 1))
     local endX = tree.lean + side * options.width * rng:random(30, 49) / 100
-    local endY = tree.canopyY + options.height * rng:random(10, 36) / 100
+    local endY = math.min(tree.canopyY + options.height * rng:random(10, 36) / 100,
+      tree.canopyY + tree.crownBottom * 0.8)
     local elbowX = mix(startX, endX, 0.48) + side * rng:random(2, 7)
     local elbowY = mix(startY, endY, 0.48) + rng:random(-4, 3)
     addWoodSegment(facets, startX, startY, elbowX, elbowY,
@@ -447,7 +491,7 @@ local function makeClassicWood(rng, tree, options)
   local bendX = tree.lean * 0.35 + rng:random(-2, 2)
   local bendY = -height * rng:random(43, 53) / 100
   local topX = tree.lean
-  local topY = tree.canopyY + options.height * 0.17
+  local topY = math.min(tree.canopyY + options.height * 0.17, tree.canopyY + tree.crownBottom * 0.6)
 
   -- A quieter trunk type: one readable taper with only a couple of forks.
   -- Branches are laid down first and then covered by the trunk and joint cap.
@@ -458,7 +502,10 @@ local function makeClassicWood(rng, tree, options)
     local startX = mix(bendX, topX, amount)
     local startY = mix(bendY, topY, amount)
     local endX = topX + side * options.width * rng:random(30, 43) / 100
-    local endY = tree.canopyY + options.height * rng:random(18, 38) / 100
+    -- Tucked just inside the crown's underside, so a limb shows beneath a wide crown but its tip
+    -- never pokes out below it.
+    local endY = math.min(tree.canopyY + options.height * rng:random(18, 38) / 100,
+      tree.canopyY + tree.crownBottom * 0.8)
     addWoodSegment(facets, startX, startY, endX, endY,
       width * 0.27, width * 0.055, tree.trunkColor, index % 2 == 0)
     addWoodJoint(facets, startX, startY, width * 0.29, tree.trunkColor)
@@ -803,6 +850,8 @@ function Tree.new(options)
   self.scale = options.scale or 1
   self.shadow = options.shadow
   self.lean = rng:random(-5, 5)
+  -- A windswept tree leans downwind, with its crown.
+  if options.shape == "windswept" and options.arrangement == nil then self.lean = 10 + math.abs(self.lean) * 2 end
   self.trunkHeight = options.trunkHeight or rng:random(62, 78)
   self.trunkWidth = options.trunkWidth or rng:random(8, 12)
   self.trunkColor = options.trunkColor or {0.32, 0.18, 0.09, 1}
@@ -838,9 +887,18 @@ function Tree.new(options)
     self.canopyY = -self.trunkHeight
     self.canopies, self.wood = makeBranched(rng, self, options)
   else
-    -- The crown sits down over the top of the trunk rather than perched on it.
-    self.canopyY = -self.trunkHeight * 0.88 - (options.canopyLift or 5)
     self.canopies = makeCanopies(rng, options)
+    -- Each shape seats its crown at its own height: an umbrella high on a long bare trunk, a column
+    -- low over it. The crown's underside rests that share of the way up the trunk, and `canopyLift`
+    -- (5 by default) raises or lowers it from there.
+    local bottom = 0
+    for _, canopy in ipairs(self.canopies) do
+      for _, triangle in ipairs(canopy.triangles) do
+        for k = 2, #triangle.points, 2 do bottom = math.max(bottom, canopy.y + triangle.points[k]) end
+      end
+    end
+    local seat = options.arrangement == "tiered" and 0.25 or crownSeat[options.shape] or 0.45
+    self.canopyY = -self.trunkHeight * seat - bottom - ((options.canopyLift or 5) - 5)
   end
   -- The crown's vertical extent, relative to the trunk top, so wind can bend the top the most.
   local crownTop, crownBottom = math.huge, -math.huge
@@ -891,8 +949,13 @@ local function treeParts(tree)
   -- Wood, then foliage that turns and falls with the seasons, or evergreen that stays.
   local foliage = tree.evergreen and 2 or 1
   local parts = {{tree.wood, 0, 0, 0}}
-  for _, canopy in ipairs(tree.canopies) do
-    parts[#parts + 1] = {canopy.triangles, tree.lean + canopy.x, tree.canopyY + canopy.y, foliage}
+  local top, bottom = tree.crownTop or 0, tree.crownBottom or 0
+  local span = math.max(1, bottom - top)
+  for index, canopy in ipairs(tree.canopies) do
+    -- Each clump sways on its own phase (see Tree:draw), those higher in the crown further.
+    local weight = tree.view == "top" and 1 or 0.55 + 0.45 * clamp((bottom - canopy.y) / span, 0, 1)
+    parts[#parts + 1] = {canopy.triangles, tree.lean + canopy.x, tree.canopyY + canopy.y, foliage,
+      sway = {(tree.seed % 97) * 0.37 + index * 1.93, weight}}
   end
   return parts
 end
@@ -941,7 +1004,8 @@ end
 
 function Tree:draw(x, groundY, fitScale, rendering)
   -- One mesh for the whole tree, built on first draw; the material lights it on the GPU.
-  if not self.mesh then self.mesh = Meshes.build(treeParts(self)) end
+  -- Built with the sway attribute, which carries each clump's own phase.
+  if not self.mesh then self.mesh = Meshes.build(treeParts(self), true) end
   local material = rendering and rendering.material or Materials.default()
   love.graphics.push()
   love.graphics.translate(x, groundY)
@@ -1000,6 +1064,15 @@ function Tree:draw(x, groundY, fitScale, rendering)
     end
     send(material, "grid", rendering and rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
     send(material, "groundOffset", 0)
+    -- Every clump also sways a little on its own, like a bush's lobes.
+    local wind = rendering and rendering.wind
+    send(material, "clumpSway", wind and 0.45 or 0)
+    if wind then
+      send(material, "strength", rendering.windStrength or 0)
+      send(material, "elapsed", rendering.elapsed or 0)
+      send(material, "phase", ((rendering.phase or 0) % 97) * 0.61)
+      send(material, "direction", rendering.windDirection or 0)
+    end
     love.graphics.setShader(material)
   end
   love.graphics.setColor(1, 1, 1, 1)

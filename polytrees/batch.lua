@@ -66,7 +66,7 @@ function Batch.build(scene, options)
           -- An asset drawn alone bends in its own units and is then scaled, so in a batch, whose
           -- points are already scaled, the bend is scaled with them.
           local sway = part.sway and {part.sway[1], part.sway[2] * scale}
-          parts[#parts + 1] = {part[1], part[2], part[3], part[4], sway = sway, span = part.span or item.span,
+          parts[#parts + 1] = {part[1], part[2], part[3], part[4], sway = sway, span = part.span or item.span, flat = part.flat,
             scale = scale, originX = entry.x, originY = entry.y, view = entry.asset.view}
         end
       end

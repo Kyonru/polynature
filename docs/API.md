@@ -70,7 +70,8 @@ flowers, rocks and minerals one per part. Meshes are built the first time an ass
 they need a graphics context, and never change afterwards. Every vertex carries its facet's base
 colour, the direction the facet faces, its shade adjustments, a random value and which corner of
 its triangle it is, its height above the ground in top view, and what it is made of, for seasons:
-72 bytes a vertex. One material shader (`shaders/material.glsl`) then moves
+72 bytes a vertex. Trees add each crown clump's own wind phase and sway, 80 bytes a vertex, so every
+clump moves a little on its own over the crown's bend, as a bush's lobes do, still in one draw. One material shader (`shaders/material.glsl`) then moves
 the mesh for wind and lights it, so wind, light, colour style and grade are all shader uniforms
 and cost nothing to change. Pixel mode only snaps the wind's movement to its grid.
 
@@ -358,9 +359,9 @@ shared meshes, chunk by chunk, so the whole scene draws in a few hundred calls o
 batch still sway in the wind, worked out on the GPU from each asset's own phase, and seasons, snow,
 occlusion, time of day, cast and soft shadows all work as before. What batching changes:
 
-- Batched plants and trees do not react to pushers or impulses. `batch = "static"` (or `{mode =
-  "static"}`) batches only what never moves (stone, wood, cacti, mushrooms, ground cover), so plants
-  stay interactive.
+- Batched plants and trees do not react to pushers or impulses, and a batched tree sways as a whole
+  rather than clump by clump. `batch = "static"` (or `{mode = "static"}`) batches only what never
+  moves (stone, wood, cacti, mushrooms, ground cover), so plants and trees keep both.
 - From the side, trees and bushes are always drawn on their own; from above, everything can be batched.
 - Drawing order is kept within each chunk (from above, within bands of similar height), so assets that
   overlap across a chunk border may swap order.
@@ -488,14 +489,19 @@ usually applies to an entire scene or layer. The gallery's `main.lua` shows a
 | `seed`, `name`, `scale` | `1`, `"Bush"`, `1` | Identity and local scale |
 | `color` | green RGBA | Foliage base color |
 | `stemColor` | brown RGBA | Interior stem color |
-| `stemWidth` | `2` | Nominal interior stem half-width |
+| `stemWidth` | `2` | Half-width of the twigs at the foot |
 | `width`, `height` | `72`, `42` | Overall proportions |
-| `lobes` | `3` | Foliage masses along a low arc, up to 7; every other one sits behind, darker |
+| `style` | `"mound"` | `mound`, `spreading` (wide and low) or `upright` (narrow and tall) |
+| `lobes` | `3` | Foliage masses, up to 7: a row resting on the ground, and on fuller bushes a few piled on top |
+| `berries` | `0` | Small bright berries over the front lobes |
+| `berryColor` | red RGBA | Berry colour |
 | `sectors` | `8` | Facet density of each foliage mass |
 | `shadow` | `true` | Draw the soft ground shadow |
 
-Each foliage mass is filled with irregular facets and lit as a dome, like a small crown. Bush
-foliage responds to both vector and pixel wind modes.
+A dark inner mass reaches the ground under the foliage, so a bush reads as one grounded shrub. Each
+foliage mass is filled with irregular facets and lit as a dome, like a small crown, and sways as a
+whole in both vector and pixel wind modes, carrying its berries. Berries fall with the blooms towards
+winter.
 
 ## Flower options
 
