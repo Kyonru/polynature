@@ -1741,6 +1741,9 @@ function Nature:draw(x,groundY,fitScale,rendering)
     else
       send(material,"windMode",0)
       send(material,"topView",0)
+      -- The asset's height, for occlusion.
+      local _,top=self:bounds()
+      send(material,"heightSpan",math.max(1,-top/self.scale))
     end
   end
   love.graphics.setColor(1,1,1,1)

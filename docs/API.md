@@ -229,6 +229,26 @@ A tree's `evergreen` option overrides whether it keeps its leaves. Its `growth` 
 1, builds it younger: shorter and thinner, with a smaller crown, fewer forks and fewer tiers, so a
 row of the same seed at 0.15, 0.4, 0.7 and 1 shows one tree growing up.
 
+### Time of day and occlusion
+
+```lua
+renderer:setTimeOfDay(0.72)          -- 0 midnight, 0.25 dawn, 0.5 noon, 0.75 sunset; wraps round
+love.graphics.setBackgroundColor(renderer:getSkyColor())
+renderer:setOcclusion(0.6)           -- 0 (the default) to 1: darker towards each asset's base
+```
+
+A time of day moves the light (the sun rises low on the left, stands high at noon and sets low on the
+right; the moon lights the night from up and left), tints the warm and cool light colours, grades the
+scene (golden at sunrise and sunset, violet at dusk, dim and blue at night) and weakens cast shadows
+in the dark. It layers over whatever `setTheme`, `setGrade` and `setLightColors` set, so a night theme
+at noon is still a night theme. It is free to change every frame; `setTimeOfDay(nil)` stops it and
+leaves the light where it is. `getSkyColor()` returns a matching sky colour, and the keyframes live
+in `polytrees/daylight.lua`.
+
+Occlusion darkens each asset towards its base, as if the ground and the asset's own mass shaded its
+lower parts: from the side by height above the ground, from above by each facet's height. It grounds
+assets in a scene, especially at low detail.
+
 ### Interaction
 
 Plants can react to what happens around them. Pushers lean plants away as they pass, such as a
@@ -388,6 +408,8 @@ mistakes. `PolyTrees.shapes`, `PolyTrees.arrangements`, and
 | `windDirection` | `0` | -1 to 1, or `{x, y}`: 0 sways evenly both ways; otherwise crowns, bushes and flowers lean that way and gusts push further. Side view uses x |
 | `season` | `0.25` | Time of year, 0 to 1: 0 spring, 0.25 summer, 0.5 autumn, 0.75 winter; see `setSeason` |
 | `snow` | `0` | Snow cover, 0 to 1; see `setSnow` |
+| `timeOfDay` | none | Time of day, 0 to 1; see `setTimeOfDay` |
+| `occlusion` | `0` | Darkening towards each asset's base, 0 to 1; see `setOcclusion` |
 | `colorStyle` | follows `PolyTrees.setColorStyle` | `rich`, `classic`, `toon`, or a registered style |
 | `surface` | `"plain"` | `plain`, `facets`, or a registered surface |
 | `styleValues` | built-in defaults | Values for style and surface uniforms, such as `toonBands` or `outlineColor` |

@@ -965,6 +965,12 @@ function Tree:draw(x, groundY, fitScale, rendering)
       send(material, "bendSpan", math.max(1, self.crownBottom - self.crownTop))
       send(material, "ease", 0)
       send(material, "topView", 0)
+      -- The tree's height, for occlusion.
+      if not self.sideHeight then
+        local _, top = Meshes.bounds(treeParts(self))
+        self.sideHeight = math.max(1, -top)
+      end
+      send(material, "heightSpan", self.sideHeight)
     end
     send(material, "grid", rendering and rendering.pixelWind and (rendering.pixelGrid or 3) or 0)
     send(material, "groundOffset", 0)

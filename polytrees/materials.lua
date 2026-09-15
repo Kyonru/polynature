@@ -81,6 +81,8 @@ Materials.values = {
   seasonWinter = 0,
   snow = 0,
   snowColor = {0.94, 0.96, 1.0},
+  -- How much darker assets grow towards their base (see renderer:setOcclusion).
+  occlusion = 0,
 }
 
 -- The season uniforms for a time of year from 0 to 1: 0 is spring, 0.25 summer, 0.5 autumn and

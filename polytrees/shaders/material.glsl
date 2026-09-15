@@ -34,6 +34,10 @@ uniform float seasonWinter;
 uniform float snow;
 uniform vec3 snowColor;
 
+// Occlusion darkens facets towards the asset's base: by height above the ground (from the side,
+// measured from `groundOffset`), as a share of `heightSpan`, the asset's height.
+uniform float occlusion;
+
 // Top view: 1 for assets seen from straight above, whose vertices carry their height above the
 // ground. windMode 3 moves each point along `topLean` by its share of `heightSpan`, so higher
 // parts sway further; a cast shadow shifts each point by `shadowOffset` per unit of height.
@@ -95,6 +99,8 @@ vec3 styleColor(vec3 base, float amount) {
 }
 
 vec4 position(mat4 transform_projection, vec4 vertex_position) {
+    // Height above the ground, before wind or a shadow moves the vertex.
+    float above = topView > 0.5 ? FacetHeight : max(0.0, -(vertex_position.y + groundOffset));
     if (windMode == 1) {
         float share = clamp((bendBase - vertex_position.y) / max(bendSpan, 0.0001), 0.0, 1.0);
         if (ease > 0.5) share = share * share * (3.0 - 2.0 * share);
@@ -144,6 +150,9 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
         base = mix(base, straw, max(seasonAutumn * 0.45, seasonWinter * 0.8));
     } else if (material == 4) {
         if (random * 0.9 + 0.05 < seasonBare) alpha = 0.0;
+    }
+    if (occlusion > 0.0) {
+        base *= 1.0 - occlusion * 0.45 * (1.0 - smoothstep(0.0, 0.55, above / max(heightSpan, 0.0001)));
     }
     if (snow > 0.0) {
         float up = topView > 0.5

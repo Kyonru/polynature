@@ -20,6 +20,8 @@ with soft shadows and plant wind animation—without image assets or dependencie
   and tree growth from sapling to full size
 - Plants that react: pushers bend grass and stems aside as a player passes, and impulses throw
   them back and let them spring home
+- Time of day (sunrise, noon, sunset, dusk, night) with a matching sky colour, and occlusion that
+  darkens assets towards their base
 - Seeded scenes from biomes (forest, meadow, taiga, swamp, desert, crystal, or your own), with
   spacing, clumps, paths to keep clear, and one call to draw them with culling
 - Post effects for a canvas of assets (silhouette outlines, oil paint, custom) and themes with
@@ -113,6 +115,7 @@ right-click to step back.
 - `H`: cycle shadows: none (the default), soft ground shadows, cast shadows
 - `F`: switch between side view and top view
 - `N`: cycle seasons (summer, autumn, late autumn, winter, spring, or a running year); `K`: snow
+- `Y`: cycle the time of day (off, dawn, sunrise, noon, sunset, dusk, night, or a running day); `U`: occlusion
 - `,` / `.`: turn the light around the scene; `-` / `=`: lower or raise it
 - `S`: save a timestamped screenshot
 - `Escape`: quit
@@ -130,6 +133,7 @@ polytrees/
   post.lua              post effects over a canvas
   theme.lua             themes and their presets
   scatter.lua           biomes and seeded scenes
+  daylight.lua          time-of-day keyframes
   species.lua           tree species
   detail.lua            the default detail
   nature.lua            bush, flower, rock, and mineral generators

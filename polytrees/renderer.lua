@@ -4,6 +4,7 @@
 local Lighting = require("polytrees.lighting")
 local Materials = require("polytrees.materials")
 local Theme = require("polytrees.theme")
+local Daylight = require("polytrees.daylight")
 
 local Renderer = {}
 Renderer.__index = Renderer
@@ -31,12 +32,18 @@ function Renderer.new(options)
   self.styleValues = {}
   for name, value in pairs(Materials.values) do self.styleValues[name] = value end
   for name, value in pairs(options.styleValues or {}) do self.styleValues[name] = value end
+  -- The light colours and grade set directly or by a theme, which a time of day layers over.
+  self.lightBase = {warm = {Lighting.warm[1], Lighting.warm[2], Lighting.warm[3]},
+    cool = {Lighting.cool[1], Lighting.cool[2], Lighting.cool[3]}}
+  self.baseGrade = {}
   self.lightStamp = 0
   local light = options.light or {}
   self:setLight(light.x or light[1] or Lighting.defaultX, light.y or light[2] or Lighting.defaultY,
     light.z or light[3] or Lighting.defaultZ)
   self:setSeason(options.season or 0.25)
   if options.snow then self:setSnow(options.snow) end
+  if options.timeOfDay then self:setTimeOfDay(options.timeOfDay) end
+  if options.occlusion then self:setOcclusion(options.occlusion) end
   if not self:getMaterial() then self.windEnabled = false end
   return self
 end
@@ -202,16 +209,83 @@ function Renderer:getStyleValue(name)
   return self.styleValues[name]
 end
 
+-- Sends the light colours and grade: those set directly or by a theme, with the time of day's
+-- layered over them when there is one. Their tints blend by how strongly each applies.
+local function applyColors(self)
+  local day = self.daylight
+  local warm, cool = self.lightBase.warm, self.lightBase.cool
+  if day then
+    warm = {warm[1] * day.warm[1], warm[2] * day.warm[2], warm[3] * day.warm[3]}
+    cool = {cool[1] * day.cool[1], cool[2] * day.cool[2], cool[3] * day.cool[3]}
+  end
+  self:setStyleValue("warm", {warm[1], warm[2], warm[3]})
+  self:setStyleValue("cool", {cool[1], cool[2], cool[3]})
+  local grade = self.baseGrade
+  local saturation, brightness = grade.saturation or 1, grade.brightness or 1
+  local tint, amount = grade.tint or {1, 1, 1}, grade.tintAmount or 0
+  if day then
+    saturation, brightness = saturation * day.saturation, brightness * day.brightness
+    local total = amount + day.tintAmount
+    if total > 0 then
+      tint = {(tint[1] * amount + day.tint[1] * day.tintAmount) / total,
+        (tint[2] * amount + day.tint[2] * day.tintAmount) / total,
+        (tint[3] * amount + day.tint[3] * day.tintAmount) / total}
+    end
+    amount = 1 - (1 - amount) * (1 - day.tintAmount)
+  end
+  self:setStyleValue("gradeSaturation", saturation)
+  self:setStyleValue("gradeBrightness", brightness)
+  self:setStyleValue("gradeTint", {tint[1], tint[2], tint[3]})
+  self:setStyleValue("gradeTintAmount", amount)
+end
+
 -- A colour grade for everything this renderer draws: {saturation =, brightness =, tint = {r, g, b},
 -- tintAmount =}. Missing fields go back to no change (1, 1, white, 0). Free to change every frame,
--- for a dusk or a storm.
+-- for a dusk or a storm; a time of day layers over it.
 function Renderer:setGrade(grade)
   grade = grade or {}
-  local tint = grade.tint or {1, 1, 1}
-  self:setStyleValue("gradeSaturation", grade.saturation or 1)
-  self:setStyleValue("gradeBrightness", grade.brightness or 1)
-  self:setStyleValue("gradeTint", {tint[1], tint[2], tint[3]})
-  self:setStyleValue("gradeTintAmount", grade.tintAmount or 0)
+  local tint = grade.tint
+  self.baseGrade = {saturation = grade.saturation, brightness = grade.brightness, tintAmount = grade.tintAmount,
+    tint = tint and {tint[1], tint[2], tint[3]}}
+  applyColors(self)
+end
+
+-- The time of day, from 0 to 1: 0 midnight, 0.25 dawn, 0.5 noon, 0.75 sunset, wrapping round. It
+-- sets the light's direction, tints the light colours and grade over the theme's, and weakens cast
+-- shadows at night (see polytrees/daylight.lua). Free to change every frame. nil stops it, leaving
+-- the light where it is and the colours as set without it.
+function Renderer:setTimeOfDay(time)
+  if time == nil then
+    self.timeOfDay, self.daylight = nil, nil
+  else
+    assert(type(time) == "number", "polytrees: time of day must be a number")
+    self.timeOfDay = time % 1
+    self.daylight = Daylight.at(self.timeOfDay)
+    self:setLight(self.daylight.lightX, self.daylight.lightY, self.daylight.lightZ)
+  end
+  applyColors(self)
+end
+
+function Renderer:getTimeOfDay()
+  return self.timeOfDay
+end
+
+-- A sky colour for the time of day, for a background to match; noon's when none is set.
+function Renderer:getSkyColor()
+  local sky = (self.daylight or Daylight.at(0.5)).sky
+  return sky[1], sky[2], sky[3]
+end
+
+-- How much darker assets grow towards their base, from 0 (the default, none) to 1, as though the
+-- ground and their own mass shade their lower parts. From the side it follows height above the
+-- ground, from above the height of each facet.
+function Renderer:setOcclusion(amount)
+  assert(type(amount) == "number", "polytrees: occlusion must be a number")
+  self:setStyleValue("occlusion", math.max(0, math.min(1, amount)))
+end
+
+function Renderer:getOcclusion()
+  return self.styleValues.occlusion or 0
 end
 
 -- The light's colours for the rich and toon styles: {warm = {r, g, b}, cool = {r, g, b}, warmth =,
@@ -219,11 +293,12 @@ end
 function Renderer:setLightColors(colors)
   for _, name in ipairs({"warm", "cool"}) do
     local color = colors[name]
-    if color then self:setStyleValue(name, {color[1], color[2], color[3]}) end
+    if color then self.lightBase[name] = {color[1], color[2], color[3]} end
   end
   for _, name in ipairs({"warmth", "shadowDepth", "coolness", "saturation"}) do
     if colors[name] then self:setStyleValue(name, colors[name]) end
   end
+  applyColors(self)
 end
 
 -- A theme's light colours and grade (a preset name, a table, or nil for the defaults). Assets take
@@ -328,7 +403,8 @@ function Renderer:drawShadow(object, x, groundY, options)
   if not material then return end
   Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
   -- A light up and to the left throws shadows to the right, longer as the light gets lower.
-  local skew = math.max(-2.5, math.min(2.5, -self.lightX / math.max(-self.lightY, 0.25)))
+  -- Capped, so a low sun lays long shadows without streaking across the whole scene.
+  local skew = math.max(-1.8, math.min(1.8, -self.lightX / math.max(-self.lightY, 0.35)))
   local length = self.styleValues.shadowLength or 0.6
   Materials.send(material, "shadowSkew", skew * length)
   -- Seen from above, a shadow falls away from the light along the ground, further the lower it is.
@@ -349,7 +425,7 @@ function Renderer:endShadows()
   love.graphics.push("all")
   love.graphics.origin()
   love.graphics.setBlendMode("alpha", "premultiplied")
-  local opacity = self.styleValues.shadowOpacity or 0.3
+  local opacity = (self.styleValues.shadowOpacity or 0.3) * (self.daylight and self.daylight.shadow or 1)
   love.graphics.setColor(opacity, opacity, opacity, opacity)
   love.graphics.draw(self.shadowCanvas, 0, 0)
   love.graphics.pop()

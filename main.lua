@@ -259,6 +259,16 @@ local seasons = {
 local seasonIndex = 1
 local snowSteps = {0, 0.35, 0.7, 1}
 local snowIndex = 1
+-- Times of day Y steps through, the last running through the day; TREES_TIME picks one by name.
+local times = {
+  {name = "Off"}, {name = "Dawn", value = 0.23}, {name = "Sunrise", value = 0.28}, {name = "Noon", value = 0.5},
+  {name = "Sunset", value = 0.72}, {name = "Dusk", value = 0.8}, {name = "Night", value = 0.0},
+  {name = "Cycle", value = 0.3, cycle = true},
+}
+local timeIndex = 1
+-- Occlusion U steps through; TREES_OCCLUSION sets it, for captures.
+local occlusionSteps = {{name = "Off", value = 0}, {name = "Soft", value = 0.5}, {name = "Strong", value = 1}}
+local occlusionIndex = 1
 -- H cycles shadows: none, each asset's soft ground shadow, or cast shadows laid out from the light.
 -- TREES_SHADOWS=soft or cast starts with one, for captures.
 local shadowModes = {"none", "soft", "cast"}
@@ -409,6 +419,18 @@ function love.load()
   -- TREES_COLOR and TREES_SURFACE start with another colour style or surface, for captures.
   if os.getenv("TREES_COLOR") then PolyTrees.setColorStyle(os.getenv("TREES_COLOR")) end
   if os.getenv("TREES_SURFACE") then renderer:setSurface(os.getenv("TREES_SURFACE")) end
+  for index, time in ipairs(times) do
+    if time.name:lower() == (os.getenv("TREES_TIME") or ""):lower() then
+      timeIndex = index
+      renderer:setTimeOfDay(time.value)
+    end
+  end
+  for index, step in ipairs(occlusionSteps) do
+    if step.name:lower() == (os.getenv("TREES_OCCLUSION") or ""):lower() then
+      occlusionIndex = index
+      renderer:setOcclusion(step.value)
+    end
+  end
   for index, season in ipairs(seasons) do
     if season.name:lower() == (os.getenv("TREES_SEASON") or ""):lower() then
       seasonIndex = index
@@ -469,9 +491,26 @@ local controls = {
   end, step = function() renderer:toggleWind() end},
   {key = "h", label = "Shadows", value = function() return titleCase(shadowMode()) end,
     step = function(direction) shadowIndex = stepIndex(shadowIndex, #shadowModes, direction) end},
-  {key = ".", back = ",", label = "Light", hint = ", .", value = function()
+  -- Keys only (`,` and `.`), to keep the toolbar to one row; the time of day moves the light too.
+  {key = ".", back = ",", label = "Light", hint = ", .", hidden = true, value = function()
     return string.format("%d°", math.floor(lightAngle + 0.5) % 360)
-  end, step = function(direction) lightAngle = (lightAngle + 22.5 * direction) % 360; applyLight() end},
+  end, step = function(direction)
+    -- Turning the light by hand takes over from the time of day.
+    if timeIndex ~= 1 then timeIndex = 1; renderer:setTimeOfDay(nil) end
+    lightAngle = (lightAngle + 22.5 * direction) % 360
+    applyLight()
+  end},
+  {key = "y", label = "Time", value = function() return times[timeIndex].name end,
+    step = function(direction)
+      timeIndex = stepIndex(timeIndex, #times, direction)
+      renderer:setTimeOfDay(times[timeIndex].value)
+      if not times[timeIndex].value then applyLight() end
+    end},
+  {key = "u", label = "Occlusion", value = function() return occlusionSteps[occlusionIndex].name end,
+    step = function(direction)
+      occlusionIndex = stepIndex(occlusionIndex, #occlusionSteps, direction)
+      renderer:setOcclusion(occlusionSteps[occlusionIndex].value)
+    end},
   {key = "c", label = "Color", value = function() return titleCase(PolyTrees.getColorStyle()) end,
     step = function(direction)
       local current = 1
@@ -549,13 +588,13 @@ local function layoutHeader(width)
   end
   local x, y = left, 64
   for index, control in ipairs(controls) do
-    if not control.action then
+    if not control.action and not control.hidden then
       local hint = control.hint or control.key:upper()
-      local buttonWidth = math.max(80, tinyFont:getWidth(control.label:upper()) + tinyFont:getWidth(hint) + 36,
-        labelFont:getWidth(control.value()) + 24)
+      local buttonWidth = math.max(74, tinyFont:getWidth(control.label:upper()) + tinyFont:getWidth(hint) + 32,
+        labelFont:getWidth(control.value()) + 22)
       if x + buttonWidth > right and x > left then x, y = left, y + 44 end
       headerRects.controls[index] = {x = x, y = y, width = buttonWidth, height = 38, hint = hint}
-      x = x + buttonWidth + 6
+      x = x + buttonWidth + 5
     end
   end
   x, y = left, y + 38 + 14
@@ -678,6 +717,14 @@ end
 function love.update(dt)
   renderer:update(dt)
   if seasons[seasonIndex].cycle then renderer:setSeason(renderer:getSeason() + dt * 0.04) end
+  if times[timeIndex].cycle then renderer:setTimeOfDay(renderer:getTimeOfDay() + dt * 0.03) end
+  -- The backdrop takes on the sky's colour, softened so the interface stays readable.
+  if renderer:getTimeOfDay() then
+    local r, g, b = renderer:getSkyColor()
+    love.graphics.setBackgroundColor(0.955 + (r - 0.955) * 0.45, 0.948 + (g - 0.948) * 0.45, 0.925 + (b - 0.925) * 0.45)
+  else
+    love.graphics.setBackgroundColor(0.955, 0.948, 0.925)
+  end
   -- The pointer pushes plants aside as it passes over them (the Scenes page maps it into each scene).
   local mouseX, mouseY = love.mouse.getPosition()
   renderer:setPushers({{x = mouseX, y = mouseY, radius = 70, strength = 16}})
@@ -717,6 +764,7 @@ local function drawHeader(width)
   love.graphics.setLineWidth(1)
   for index, control in ipairs(controls) do
     local rect = headerRects.controls[index]
+    if rect then
     local hot = hoveredControl == index
     love.graphics.setColor(1, 1, 1, hot and 0.95 or 0.6)
     love.graphics.rectangle("fill", rect.x, rect.y, rect.width, rect.height, 9, 9)
@@ -735,6 +783,7 @@ local function drawHeader(width)
       love.graphics.setColor(accent)
       love.graphics.print(control.value(), rect.x + 11, rect.y + 18)
       drawKeyCap(rect.hint, rect.x + rect.width - 7, rect.y + 5)
+    end
     end
   end
 
@@ -904,7 +953,7 @@ local function drawInterface(width, height)
   love.graphics.setFont(smallFont)
   love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)
   love.graphics.print("Click an asset to select it  ·  hover to push plants, right-click to burst  ·  "
-    .. "right-click a setting to step back  ·  - / = light height  ·  V seeds subject  ·  Esc quit", 34, height - 26)
+    .. "right-click a setting to step back  ·  , . turn the light  ·  - / = light height  ·  V seeds subject  ·  Esc quit", 34, height - 26)
 end
 
 local function ensurePixelCanvas(width, height)
