@@ -181,13 +181,15 @@ modules are internal organization and may evolve independently.
 Assets are built once, when created, and drawn from meshes lit on the GPU, so drawing is cheap:
 about 0.6 ms of CPU a frame for 80 assets and 17,000 triangles, at any `detail`, and the same
 with the light moving every frame. Building scales with triangles: an oak takes about 2 ms at
-detail 0.25, 14 ms at 1 and 45 ms at 2. Meshes take 68 bytes a vertex, about 3.3 MB for that
-scene. Post effects cost per pixel of the canvas they run over; the oil-paint filter is the heavy
-one, and is best run over a low-resolution layer.
+detail 0.25, 14 ms at 1 and 45 ms at 2. Meshes take 72 bytes a vertex, and trees and scene
+batches 84, which carry the wind each clump and asset sways by: about 3.6 MB for that scene.
+Post effects cost per pixel of the canvas they run over; the oil-paint filter is the heavy one,
+and is best run over a low-resolution layer.
 
 Scenes draw one asset at a time unless batched. A batched scene (`scatter({batch = true})`)
-merges its assets into chunked meshes whose plants still sway on the GPU: in a 3,000 × 1,600
-top-view forest of 5,000 assets, drawing drops from 37 ms and 10,000 draw calls a frame to 4.5 ms
-and 140; a 3,000-wide side-view meadow of 340 assets drops from 4.1 ms to 0.8 ms. Batched
-plants take no pushers and batched trees sway as a whole rather than clump by clump;
-`batch = "static"` batches only what never moves, keeping both.
+instances instead: one mesh per different asset, drawn once for every copy, with each copy's place,
+size and wind phase per instance. In a 3,000 x 1,600 top-view forest of 5,000 assets, drawing drops
+from 37 ms and 10,000 draw calls a frame to 6 ms and 600, and its meshes take 9.7 MB rather than the
+135 MB a copy of every asset's triangles would. Plants still sway on the GPU, a tree's crown clump by
+clump, but batched plants take no pushers; `batch = "static"` batches only what never moves, keeping
+plants interactive.

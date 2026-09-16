@@ -173,10 +173,11 @@ end
 -- The sideways lean of a top-view asset's highest point, as x and y, for a renderer's wind. Still
 -- air sways gently both ways on both axes; a wind direction leans everything downwind, and gusts
 -- push it further rather than back.
-function Materials.topLean(rendering, seed)
+-- `phase` is the asset's own wind phase plus any offset the draw asks for, added rather than folded
+-- into a seed, so a batch can hold the asset's part in its mesh and each copy's part per instance.
+function Materials.topLean(rendering, phase)
   if not (rendering and rendering.wind) then return 0, 0 end
   local time, strength = rendering.elapsed or 0, rendering.windStrength or 0
-  local phase = (seed % 997) / 71
   local breezeX = math.sin(time * 1.65 + phase) + math.sin(time * 0.47 + phase * 1.73) * 0.38
   local breezeY = math.sin(time * 1.37 + phase * 1.3) + math.sin(time * 0.41 + phase * 2.1) * 0.38
   local dx, dy = rendering.windDirection or 0, rendering.windDirectionY or 0

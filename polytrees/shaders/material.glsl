@@ -26,12 +26,20 @@ attribute float FacetMaterial;
 // each vertex's share of its asset's height rides on the fraction of FacetMaterial, and FacetSway
 // holds the asset's wind phase and how far it bends, so plants sway here, as the per-asset path
 // does on the CPU, from `elapsed`, `strength` and the wind's `direction` and `directionY`.
-attribute vec2 FacetSway;
+attribute vec3 FacetSway;
 uniform float batched;
 uniform float directionY;
 
-// Tree clumps: outside batches, a tree's FacetSway holds each clump's own phase and how far it sways
-// (0 for wood), so every clump moves a little on its own over the crown's bend, as bush lobes do.
+// An instanced batch draws one asset's mesh once for every copy of it: the mesh stays in the asset's
+// own units, and each copy's place, size and wind phase arrive per instance.
+attribute vec2 InstanceOffset;
+attribute float InstanceScale;
+attribute float InstancePhase;
+uniform float instanced;
+
+// Tree clumps: a tree's FacetSway holds each clump's own phase and how far it sways (0 for wood), so
+// every clump moves a little on its own over the crown's bend, as bush lobes do. In a batch the
+// clump's phase rides in FacetSway.z instead, since x and y carry the asset's own wind.
 // `clumpSway` scales it and is 0 without wind.
 uniform float clumpSway;
 
@@ -82,6 +90,15 @@ uniform float groundOffset;
 uniform float shadowSkew;
 uniform float shadowSquash;
 
+// One clump's sway, from its phase (see `clumpSway` above); declared here, after the wind it reads.
+vec2 clumpOffset(float clumpPhase, float share) {
+    float wave = sin(elapsed * 1.9 + clumpPhase) + sin(elapsed * 0.83 + clumpPhase * 1.7) * 0.45;
+    float sway = wave * (1.0 - abs(direction)) * 0.8 + direction * (0.5 + 0.3 * wave);
+    return topView > 0.5
+        ? vec2(sway, sin(elapsed * 1.6 + clumpPhase * 0.9) * 0.8) * share
+        : vec2(sway, sin(elapsed * 2.3 + clumpPhase * 1.3) * 0.35);
+}
+
 // Light: a unit direction in screen space (x right, y down, z towards the viewer). A facet
 // facing it by `lightNeutral` is unshaded; `lightGain` sets how strongly facing changes that.
 uniform vec3 lightDirection;
@@ -112,27 +129,36 @@ vec3 styleColor(vec3 base, float amount) {
 }
 
 vec4 position(mat4 transform_projection, vec4 vertex_position) {
-    // Height above the ground, before wind or a shadow moves the vertex.
-    float above = (topView > 0.5 || batched > 0.5) ? FacetHeight : max(0.0, -(vertex_position.y + groundOffset));
+    float instScale = instanced > 0.5 ? InstanceScale : 1.0;
+    float instPhase = instanced > 0.5 ? InstancePhase : 0.0;
+    // Height above the ground, in the scene's units, before wind or a shadow moves the vertex.
+    float above = (topView > 0.5 || batched > 0.5)
+        ? FacetHeight * instScale
+        : max(0.0, -(vertex_position.y + groundOffset));
     // The vertex's share of its asset's height.
-    float share = batched > 0.5 ? fract(FacetMaterial) : clamp(above / max(heightSpan, 0.0001), 0.0, 1.0);
+    float share = batched > 0.5
+        ? fract(FacetMaterial) / 0.998
+        : clamp(above / max(heightSpan, 0.0001), 0.0, 1.0);
+    // A batch's wind, in the asset's own units; the instance below scales and snaps it.
+    vec2 batchWind = vec2(0.0);
     if (batched > 0.5 && FacetSway.y > 0.0 && strength > 0.0) {
-        float phase = FacetSway.x;
-        vec2 offset;
+        float swayPhase = FacetSway.x + instPhase;
         if (topView > 0.5) {
-            float bx = sin(elapsed * 1.65 + phase) + sin(elapsed * 0.47 + phase * 1.73) * 0.38;
-            float by = sin(elapsed * 1.37 + phase * 1.3) + sin(elapsed * 0.41 + phase * 2.1) * 0.38;
-            offset = vec2(bx * (1.0 - abs(direction)) * 0.6 + direction * (1.0 + 0.45 * bx),
+            float bx = sin(elapsed * 1.65 + swayPhase) + sin(elapsed * 0.47 + swayPhase * 1.73) * 0.38;
+            float by = sin(elapsed * 1.37 + swayPhase * 1.3) + sin(elapsed * 0.41 + swayPhase * 2.1) * 0.38;
+            batchWind = vec2(bx * (1.0 - abs(direction)) * 0.6 + direction * (1.0 + 0.45 * bx),
                 by * (1.0 - abs(directionY)) * 0.6 + directionY * (1.0 + 0.45 * by)) * strength * 1.2 * share;
         } else {
-            float wave = sin(elapsed * 1.28 + phase) + sin(elapsed * 0.43 + phase * 1.61) * 0.38;
+            float wave = sin(elapsed * 1.28 + swayPhase) + sin(elapsed * 0.43 + swayPhase * 1.61) * 0.38;
             float sway = wave * (1.0 - abs(direction)) + direction * (1.0 + 0.45 * wave);
             float eased = share * share * (3.0 - 2.0 * share);
-            offset = vec2(sway * strength * 1.34, sin(elapsed * 1.71 + phase * 0.73) * strength * 0.10) * eased;
+            batchWind = vec2(sway * strength * 1.34, sin(elapsed * 1.71 + swayPhase * 0.73) * strength * 0.10) * eased;
         }
-        offset *= FacetSway.y;
-        if (grid > 0.0) offset = floor(offset / grid + 0.5) * grid;
-        vertex_position.xy += offset;
+        // A batched tree's clumps each sway a little on their own, as they do drawn on their own.
+        if (FacetSway.z > 0.0 && clumpSway > 0.0) {
+            batchWind += clumpOffset(FacetSway.z + instPhase, share) * strength * clumpSway;
+        }
+        batchWind *= FacetSway.y;
     }
     if (windMode == 1) {
         float share = clamp((bendBase - vertex_position.y) / max(bendSpan, 0.0001), 0.0, 1.0);
@@ -157,22 +183,23 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
         vertex_position.xy += offset;
     }
     if (batched < 0.5 && clumpSway > 0.0 && FacetSway.y > 0.0) {
-        float t = FacetSway.x + phase;
-        float wave = sin(elapsed * 1.9 + t) + sin(elapsed * 0.83 + t * 1.7) * 0.45;
-        float sway = wave * (1.0 - abs(direction)) * 0.8 + direction * (0.5 + 0.3 * wave);
-        float amount = strength * clumpSway * FacetSway.y;
-        vec2 offset = topView > 0.5
-            ? vec2(sway, sin(elapsed * 1.6 + t * 0.9) * 0.8) * amount * share
-            : vec2(sway, sin(elapsed * 2.3 + t * 1.3) * 0.35) * amount;
+        vec2 offset = clumpOffset(FacetSway.x + phase, share) * strength * clumpSway * FacetSway.y;
+        if (grid > 0.0) offset = floor(offset / grid + 0.5) * grid;
+        vertex_position.xy += offset;
+    }
+    // Where this instance stands, then the batch's wind in the scene's units, snapped to the grid.
+    if (instanced > 0.5) vertex_position.xy = vertex_position.xy * InstanceScale + InstanceOffset;
+    if (batched > 0.5) {
+        vec2 offset = batchWind * instScale;
         if (grid > 0.0) offset = floor(offset / grid + 0.5) * grid;
         vertex_position.xy += offset;
     }
     if (shadowPass > 0.5) {
         if (topView > 0.5) {
-            vertex_position.xy += shadowOffset * FacetHeight;
+            vertex_position.xy += shadowOffset * above;
         } else {
-            float height = batched > 0.5 ? FacetHeight : max(0.0, -(vertex_position.y + groundOffset));
-            float ground = batched > 0.5 ? vertex_position.y + FacetHeight : -groundOffset;
+            float height = batched > 0.5 ? above : max(0.0, -(vertex_position.y + groundOffset));
+            float ground = batched > 0.5 ? vertex_position.y + above : -groundOffset;
             vertex_position.x += height * shadowSkew;
             vertex_position.y = ground - height * shadowSquash;
         }

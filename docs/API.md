@@ -70,8 +70,9 @@ flowers, rocks and minerals one per part. Meshes are built the first time an ass
 they need a graphics context, and never change afterwards. Every vertex carries its facet's base
 colour, the direction the facet faces, its shade adjustments, a random value and which corner of
 its triangle it is, its height above the ground in top view, and what it is made of, for seasons:
-72 bytes a vertex. Trees add each crown clump's own wind phase and sway, 80 bytes a vertex, so every
-clump moves a little on its own over the crown's bend, as a bush's lobes do, still in one draw. One material shader (`shaders/material.glsl`) then moves
+72 bytes a vertex. Trees add the wind: each crown clump's own phase and how far it sways, 84 bytes a
+vertex, so every clump moves a little on its own over the crown's bend, as a bush's lobes do, still in
+one draw. A scene batch's meshes carry the same, with each asset's own wind alongside its clumps'. One material shader (`shaders/material.glsl`) then moves
 the mesh for wind and lights it, so wind, light, colour style and grade are all shader uniforms
 and cost nothing to change. Pixel mode only snaps the wind's movement to its grid.
 
@@ -354,21 +355,27 @@ game can also draw, sort or collide with them itself.
 #### Batching
 
 A scene of thousands of assets draws one asset at a time unless it is batched. `batch = true` (or
-`PolyTrees.batchScene(scene, options)` for a scene you built or changed yourself) merges its assets into
-shared meshes, chunk by chunk, so the whole scene draws in a few hundred calls or fewer. Plants in a
-batch still sway in the wind, worked out on the GPU from each asset's own phase, and seasons, snow,
-occlusion, time of day, cast and soft shadows all work as before. What batching changes:
+`PolyTrees.batchScene(scene, options)` for a scene you built or changed yourself) draws it by
+instancing: one mesh for each different asset, drawn once for every copy of it, with each copy's
+place, size and wind phase attached per instance. Since `scatter` builds a pool of `variants` per
+entry, a scene of thousands holds only a few dozen different assets: a 3,000 × 1,600 top-view forest
+of 5,000 assets draws in about 600 calls from 9.7 MB of meshes, where drawing each copy's triangles
+would take 135 MB. Plants in a batch still sway in the wind, worked out on the GPU from each asset's
+phase and each copy's own, and seasons, snow, occlusion, time of day, cast and soft shadows all work
+as before. What batching changes:
 
-- Batched plants and trees do not react to pushers or impulses, and a batched tree sways as a whole
-  rather than clump by clump. `batch = "static"` (or `{mode = "static"}`) batches only what never
-  moves (stone, wood, cacti, mushrooms, ground cover), so plants and trees keep both.
+- Batched plants and trees do not react to pushers or impulses. Their wind still works, including a
+  tree's clump-by-clump sway. `batch = "static"` (or `{mode = "static"}`) batches only what never
+  moves (stone, wood, cacti, mushrooms, ground cover), so plants and trees stay interactive.
 - From the side, trees and bushes are always drawn on their own; from above, everything can be batched.
-- Drawing order is kept within each chunk (from above, within bands of similar height), so assets that
-  overlap across a chunk border may swap order.
+- Drawing order is kept within each chunk (from above, within bands of similar height), except that
+  copies of one asset draw together, so assets that overlap inside a chunk, or across its border, may
+  swap order. In practice that shifts well under a percent of a scene's pixels.
 - A batch is built from the entries as they were: call `batchScene` again after adding or removing any.
 
-`batchScene` options: `mode` (`"all"` or `"static"`), `chunk` (512) and `size`, the most assets in one
-mesh (400).
+`batchScene` options: `mode` (`"all"` or `"static"`), `chunk` (2048), which sets how finely the scene
+culls, and `size`, the most copies in one group (10000). Chunks are wide because each one draws once
+per different asset it holds, and a scene holds far more copies than different assets.
 
 Built-in biomes, in `PolyTrees.biomes`: `forest`, `meadow`, `taiga`, `swamp`, `desert` (with the
 desert theme) and `crystal`. Register your own:

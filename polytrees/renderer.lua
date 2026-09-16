@@ -356,10 +356,12 @@ local function sendShadowUniforms(self, material)
   Materials.send(material, "shadowPass", 1)
 end
 
--- Draws one batch of a batched scene (see polytrees/batch.lua), in the shadow pass when `shadowPass`.
+-- Draws one batch of a batched scene (see polytrees/batch.lua): the asset's own mesh, once for every
+-- copy of it, with each copy's place, size and wind phase attached per instance. In the shadow pass
+-- when `shadowPass`.
 local function drawBatch(self, batch, shadowPass)
   local material = self:getMaterial()
-  if not material or not batch.mesh then return end
+  if not material or not batch.mesh or not batch.instances then return end
   Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
   local send = Materials.send
   send(material, "windMode", 0)
@@ -371,12 +373,21 @@ local function drawBatch(self, batch, shadowPass)
   send(material, "strength", self.windEnabled and self.windStrength or 0)
   send(material, "direction", self.windDirection)
   send(material, "directionY", self.windDirectionY)
+  send(material, "phase", 0)
+  -- Batched trees sway clump by clump too, from the phase each clump carries.
+  send(material, "clumpSway", self.windEnabled and 0.45 or 0)
+  send(material, "instanced", 1)
   if shadowPass then sendShadowUniforms(self, material) end
+  local mesh = batch.mesh.mesh
+  mesh:attachAttribute("InstanceOffset", batch.instances, "perinstance")
+  mesh:attachAttribute("InstanceScale", batch.instances, "perinstance")
+  mesh:attachAttribute("InstancePhase", batch.instances, "perinstance")
   love.graphics.setShader(material)
   love.graphics.setColor(1, 1, 1, 1)
-  love.graphics.draw(batch.mesh.mesh)
+  love.graphics.drawInstanced(mesh, batch.count)
   love.graphics.setShader()
   send(material, "batched", 0)
+  send(material, "instanced", 0)
   if shadowPass then send(material, "shadowPass", 0) end
 end
 

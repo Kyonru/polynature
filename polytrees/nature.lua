@@ -1904,7 +1904,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
       -- Seen from above, plants sway along the wind by their height; stone stays still.
       local leanX,leanY=0,0
       if swaying[self.kind] then
-        leanX,leanY=Materials.topLean(rendering,seed)
+        leanX,leanY=Materials.topLean(rendering,(self.seed%997)/71+(rendering and rendering.phase or 0))
         if rendering and rendering.pushX then leanX,leanY=leanX+rendering.pushX,leanY+rendering.pushY end
       end
       send(material,"windMode",(leanX~=0 or leanY~=0) and 3 or 0)
@@ -1950,7 +1950,7 @@ function Nature:draw(x,groundY,fitScale,rendering)
         if wind then
           local time=rendering.elapsed or 0
           local strength=rendering.windStrength or 0
-          local phase=seed*0.17+group.phase+index*0.41
+          local phase=self.seed*0.17+group.phase+index*0.41+(rendering.phase or 0)
           local breeze=math.sin(time*1.28+phase)
           local gust=math.sin(time*0.43+phase*1.61)*0.38
           lean=windSway(breeze+gust,rendering)*strength*1.34*group.flex
@@ -2004,22 +2004,21 @@ function Nature:draw(x,groundY,fitScale,rendering)
   love.graphics.pop()
 end
 
--- The parts a scene batch can merge (see batch.lua), in the asset's own units, and the asset's height;
+-- The parts a scene batch can draw (see batch.lua), in the asset's own units, and the asset's height;
 -- nil for assets that must be drawn on their own: bushes from the side, whose lobes sway as wholes,
--- and rocks with facet lines. `phase` is the entry's wind phase.
-function Nature:batchParts(phase)
+-- and rocks with facet lines. The phases here are the asset's own; each copy's is added per instance.
+function Nature:batchParts()
   if self.view=="side" and #self.animated>0 then return nil end
   for _,group in ipairs(self.rigidGroups) do
     if group.edgeWidth>0 then return nil end
   end
-  local seed=self.seed+(phase or 0)
   local top=self.view=="top"
-  local parts={{self.static,0,0,staticMaterial(self),sway={(seed%997)/71,top and swaying[self.kind] and 1 or 0},
-    flat=self.kind=="groundcover"}}
+  local parts={{self.static,0,0,staticMaterial(self),
+    sway={(self.seed%997)/71,top and swaying[self.kind] and 1 or 0},flat=self.kind=="groundcover"}}
   for _,group in ipairs(self.rigidGroups) do parts[#parts+1]={group.facets,0,0,0,sway={0,0}} end
   for index,group in ipairs(self.flexible) do
     parts[#parts+1]={group.facets,0,0,staticMaterial(self),span=group.height,
-      sway={seed*0.17+group.phase+index*0.41,group.flex}}
+      sway={self.seed*0.17+group.phase+index*0.41,group.flex}}
   end
   if top then return parts,self.maxHeight end
   local _,upper=self:bounds()

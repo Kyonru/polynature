@@ -1,9 +1,13 @@
--- Batches: a scene's assets merged into shared meshes, so a big scene draws in a handful of calls.
+-- Batches: a scene drawn by instancing, so a big scene costs a handful of draws and one mesh for
+-- each different asset rather than a copy of every asset's triangles. Scatter builds a pool of
+-- variants per entry, so a forest of thousands draws from a few dozen meshes, each drawn once for
+-- every copy of it with that copy's place, size and wind phase attached per instance.
+--
 -- Entries are grouped into chunks of the scene (and from above, into bands by height, so tall things
--- still cover short ones), and within each chunk consecutive entries that can share a mesh are
--- merged, keeping the scene's drawing order inside the chunk. Plants in a batch sway on the GPU from
--- their own phase, but take no pushers or impulses; mode "static" leaves plants and trees out of
--- batches, so they still react.
+-- still cover short ones); inside a chunk, runs of entries that can be instanced are grouped by
+-- asset, so the scene keeps its drawing order apart from copies of one asset drawing together.
+-- Instanced plants take no pushers or impulses; mode "static" leaves plants and trees out, so they
+-- keep them.
 local Meshes = require("polytrees.meshes")
 
 local Batch = {}
@@ -12,14 +16,37 @@ local moving = {tree = true, bush = true, flower = true, grass = true, fern = tr
 -- From above, height bands in scene units: ground cover, low plants and stones, shrubs, trees.
 local bands = {6, 30, 80}
 
+-- One mesh per asset, in the asset's own units, built once and shared by every copy of it. False
+-- means the asset has to be drawn on its own (see Nature:batchParts and Tree:batchParts).
+local function assetMesh(asset)
+  if asset.batchMesh == nil then
+    -- Called on its own line: `and` would keep only the first of the two returns, losing the span
+    -- every vertex's share of its asset's height is measured against.
+    local parts, span
+    if asset.batchParts then parts, span = asset:batchParts() end
+    if parts then
+      for _, part in ipairs(parts) do
+        part.span = part.span or span
+        part.view = asset.view
+      end
+      asset.batchMesh = Meshes.build(parts, true) or false
+    else
+      asset.batchMesh = false
+    end
+  end
+  return asset.batchMesh or nil
+end
+
 -- Builds scene.drawList, which renderer:drawScene draws instead of the entries. Options: `mode`,
--- "all" (the default) or "static"; `chunk`, the chunk size in scene units (512); `size`, the most
--- entries in one batch (400). Build again after changing the entries.
+-- "all" (the default) or "static"; `chunk`, the chunk size in scene units (2048), which sets how
+-- finely a scene culls; `size`, the most copies in one group (10000). Build again after changing the
+-- entries. Chunks are wide because each one draws once per different asset it holds, and a scene
+-- holds far more copies than different assets.
 function Batch.build(scene, options)
   options = options or {}
   local mode = options.mode or "all"
   assert(mode == "all" or mode == "static", "polytrees: batch mode must be all or static")
-  local chunk, size = options.chunk or 512, options.size or 400
+  local chunk, size = options.chunk or 2048, options.size or 10000
   assert(type(chunk) == "number" and chunk > 0, "polytrees: batch chunk must be above 0")
   local entries = scene.entries or scene
   local first = entries[1]
@@ -54,43 +81,41 @@ function Batch.build(scene, options)
   local list, run = {}, nil
   local function flush()
     if not run then return end
-    if #run.items == 1 then
-      list[#list + 1] = {entry = run.items[1].entry}
-    else
-      local parts, members = {}, {}
-      for index, item in ipairs(run.items) do
-        local entry = item.entry
-        members[index] = entry
-        local scale = (entry.scale or 1) * (entry.asset.scale or 1)
-        for _, part in ipairs(item.parts) do
-          -- An asset drawn alone bends in its own units and is then scaled, so in a batch, whose
-          -- points are already scaled, the bend is scaled with them.
-          local sway = part.sway and {part.sway[1], part.sway[2] * scale}
-          parts[#parts + 1] = {part[1], part[2], part[3], part[4], sway = sway, span = part.span or item.span, flat = part.flat,
-            scale = scale, originX = entry.x, originY = entry.y, view = entry.asset.view}
-        end
+    for _, group in ipairs(run.groups) do
+      if #group.rows == 1 then
+        list[#list + 1] = {entry = group.entries[1]}
+      else
+        list[#list + 1] = {batch = {mesh = group.mesh, instances = Meshes.instances(group.rows),
+          count = #group.rows, entries = group.entries, view = top and "top" or "side",
+          left = group.left, top = group.top, right = group.right, bottom = group.bottom}}
       end
-      list[#list + 1] = {batch = {mesh = Meshes.build(parts, true), entries = members, view = top and "top" or "side",
-        left = run.left, top = run.top, right = run.right, bottom = run.bottom}}
     end
     run = nil
   end
   for _, bucket in ipairs(order) do
     for _, entry in ipairs(bucket.entries) do
-      local parts, span
-      if entry.asset.batchParts and not (mode == "static" and moving[entry.asset.kind]) then
-        parts, span = entry.asset:batchParts(entry.phase)
-      end
-      if parts then
+      local mesh
+      if not (mode == "static" and moving[entry.asset.kind]) then mesh = assetMesh(entry.asset) end
+      if mesh then
+        run = run or {groups = {}, byAsset = {}, count = 0}
+        local group = run.byAsset[entry.asset]
+        if not group then
+          group = {mesh = mesh, rows = {}, entries = {},
+            left = math.huge, top = math.huge, right = -math.huge, bottom = -math.huge}
+          run.byAsset[entry.asset] = group
+          run.groups[#run.groups + 1] = group
+        end
         local scale = entry.scale or 1
+        -- The mesh is in the asset's own units, so an instance carries the asset's scale as well.
+        group.rows[#group.rows + 1] = {entry.x, entry.y, scale * (entry.asset.scale or 1), entry.phase or 0}
+        group.entries[#group.entries + 1] = entry
         local left, upper, right, bottom = entry.asset:bounds()
         left, upper = entry.x + left * scale, entry.y + upper * scale
         right, bottom = entry.x + right * scale, entry.y + bottom * scale
-        run = run or {items = {}, left = left, top = upper, right = right, bottom = bottom}
-        run.items[#run.items + 1] = {entry = entry, parts = parts, span = span}
-        run.left, run.top = math.min(run.left, left), math.min(run.top, upper)
-        run.right, run.bottom = math.max(run.right, right), math.max(run.bottom, bottom)
-        if #run.items >= size then flush() end
+        group.left, group.top = math.min(group.left, left), math.min(group.top, upper)
+        group.right, group.bottom = math.max(group.right, right), math.max(group.bottom, bottom)
+        run.count = run.count + 1
+        if run.count >= size then flush() end
       else
         flush()
         list[#list + 1] = {entry = entry}

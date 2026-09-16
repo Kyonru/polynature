@@ -19,11 +19,26 @@ Meshes.format = {
 }
 local stride = 18      -- floats per vertex, in the order above
 
--- Scene batches (see batch.lua) add each asset's wind: its phase, and how far it bends (0 for none).
+-- Scene batches (see batch.lua) and trees add their wind: the asset's phase, how far it bends (0 for
+-- none), and the phase of the crown clump this facet belongs to (0 for wood and everything else).
 Meshes.batchFormat = {}
 for index, attribute in ipairs(Meshes.format) do Meshes.batchFormat[index] = attribute end
-Meshes.batchFormat[#Meshes.batchFormat + 1] = {"FacetSway", "float", 2}
-local batchStride = 20
+Meshes.batchFormat[#Meshes.batchFormat + 1] = {"FacetSway", "float", 3}
+local batchStride = 21
+
+-- Instanced batches draw one asset's mesh once for every copy of it, with each copy's own place,
+-- size and wind phase attached per instance (see batch.lua).
+Meshes.instanceFormat = {
+  {"InstanceOffset", "float", 2},
+  {"InstanceScale", "float", 1},
+  {"InstancePhase", "float", 1},
+}
+
+-- A mesh of per-instance rows, each {x, y, scale, phase}, to attach to an asset's own mesh.
+function Meshes.instances(rows)
+  if #rows == 0 then return nil end
+  return love.graphics.newMesh(Meshes.instanceFormat, rows, nil, "static")
+end
 
 local unlimited = 1000 -- a light share no facet reaches, for facets without limits
 
@@ -56,7 +71,8 @@ local function each(parts, emit)
           -- Flat parts (ground cover) have no height, so their shadow stays under them.
           local above = part.flat and 0 or top and height or math.max(0, -y)
           height = above * scale
-          value = material + math.min(0.999, math.max(0, above / span))
+          -- The share rides in the material's fraction, scaled so a full 1 stays inside it.
+          value = material + math.max(0, math.min(1, above / span)) * 0.998
         end
         emit(x * scale + originX, y * scale + originY, facet, random, cornerX, cornerY, cornerZ, height, value, sway)
       end
@@ -106,7 +122,10 @@ function Meshes.build(parts, batched)
       floats[i + 11] = limit and limit[2] or unlimited
       floats[i + 12] = random
       floats[i + 13], floats[i + 14], floats[i + 15] = cornerX, cornerY, cornerZ
-      if batched then floats[i + 18], floats[i + 19] = sway and sway[1] or 0, sway and sway[2] or 0 end
+      if batched then
+        floats[i + 18], floats[i + 19] = sway and sway[1] or 0, sway and sway[2] or 0
+        floats[i + 20] = sway and sway[3] or 0
+      end
       i = i + width
     end)
     mesh = love.graphics.newMesh(format, count, "triangles", "static")
@@ -120,7 +139,10 @@ function Meshes.build(parts, batched)
         facet.bias or 0, limit and limit[1] or -unlimited, limit and limit[2] or unlimited, random,
         cornerX, cornerY, cornerZ, height, material,
       }
-      if batched then vertex[19], vertex[20] = sway and sway[1] or 0, sway and sway[2] or 0 end
+      if batched then
+        vertex[19], vertex[20] = sway and sway[1] or 0, sway and sway[2] or 0
+        vertex[21] = sway and sway[3] or 0
+      end
       list[#list + 1] = vertex
     end)
     mesh = love.graphics.newMesh(format, list, "triangles", "static")

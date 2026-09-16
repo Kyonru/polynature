@@ -977,8 +977,12 @@ end
 function Tree:batchParts(phase)
   if self.view ~= "top" then return nil end
   local parts = treeParts(self)
-  local sway = {((self.seed + (phase or 0)) % 997) / 71, 1}
-  for _, part in ipairs(parts) do part.sway = sway end
+  -- The tree's own phases only: its lean, and each clump's. A copy's own phase is added per instance
+  -- when the batch draws it, so one mesh serves every copy.
+  local assetPhase = (self.seed % 997) / 71
+  for _, part in ipairs(parts) do
+    part.sway = {assetPhase, 1, part.sway and part.sway[1] or 0}
+  end
   return parts, self.maxHeight
 end
 
@@ -1039,7 +1043,8 @@ function Tree:draw(x, groundY, fitScale, rendering)
     if rendering and rendering.pushX then lean = lean + rendering.pushX * 0.35 end
     local send = Materials.send
     if self.view == "top" then
-      local leanX, leanY = Materials.topLean(rendering, self.seed + (rendering and rendering.phase or 0))
+      local leanX, leanY = Materials.topLean(rendering,
+        (self.seed % 997) / 71 + (rendering and rendering.phase or 0))
       if rendering and rendering.pushX then
         leanX, leanY = leanX + rendering.pushX * 0.35, leanY + rendering.pushY * 0.35
       end
@@ -1070,7 +1075,7 @@ function Tree:draw(x, groundY, fitScale, rendering)
     if wind then
       send(material, "strength", rendering.windStrength or 0)
       send(material, "elapsed", rendering.elapsed or 0)
-      send(material, "phase", ((rendering.phase or 0) % 97) * 0.61)
+      send(material, "phase", rendering.phase or 0)
       send(material, "direction", rendering.windDirection or 0)
     end
     love.graphics.setShader(material)
