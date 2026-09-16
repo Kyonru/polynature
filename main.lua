@@ -151,6 +151,7 @@ local function undergrowthPresets()
     {kind="mushroom",name="Cone caps",caps=2,style="cone",color={0.52,0.40,0.30,1},spots=false,fixedScale=1.8},
     {kind="mushroom",name="Violet",caps=4,color={0.52,0.34,0.66,1},fixedScale=1.6},
     {kind="log",name="Log",fixedScale=1.3},
+    {kind="log",name="Bare log",moss=false,width=110,fixedScale=1.1},
     {kind="log",name="Mossy log",moss=0.8,width=110,fixedScale=1.1},
     {kind="log",name="Stump",style="stump",fixedScale=1.5},
     {kind="log",name="Birch stump",style="stump",color={0.85,0.83,0.77,1},moss=0,fixedScale=1.5},

@@ -53,3 +53,7 @@
 - Assets are drawn from meshes lit on the GPU: 72 bytes a vertex, and 84 for trees and scene
   batches, which carry the wind each clump and copy sways by.
 - Renderer shadow modes are `none`, `soft` and `cast`; `drawScene` defaults to `none`.
+- `moss = false` grows no moss on logs, rocks and minerals, the same as `moss = 0`, instead of
+  raising an error.
+- Moss from above grows on the faces that stand high against their own stone, rather than against
+  the whole asset's height, so a mineral's low host rock grows it too.

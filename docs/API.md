@@ -543,7 +543,7 @@ stems, some stems away from the middle carry a closed bud instead of a bloom.
 | `pieces` | `1` | Layered stones, up to 7 |
 | `sectors` | `7` | Silhouette complexity and how many faces a stone is cut into |
 | `mergeChance` | `0.22` | Higher gives fewer, larger faces |
-| `moss` | `0.25` | How much of the upward-facing stone grows moss, 0 to 1 |
+| `moss` | `0.25` | How much of the upward-facing stone grows moss, 0 to 1; `false` for none |
 | `mossColor` | green RGBA | Moss colour; a theme takes it from its foliage |
 | `rubble` | `3` | Small stones scattered at the foot |
 | `edgeColor` | pale gray RGBA | Optional facet-line color |
@@ -569,7 +569,7 @@ Crystals fan out from the middle of the cluster, and small shards break out arou
 | `width`, `height` | `58`, `76` | Cluster proportions |
 | `crystals` | `4` | Crystal points, up to 7 |
 | `style` | `"mixed"` | `mixed`, `pointed`, `prism`, or `diamond` bodies |
-| `moss` | `0` | Moss on the host rock, 0 to 1 |
+| `moss` | `0` | Moss on the host rock, 0 to 1; `false` for none |
 | `mossColor` | green RGBA | Moss colour |
 | `rubble` | `2` | Small stones scattered at the foot |
 | `shadow` | `true` | Draw the soft ground shadow independently of the base |
@@ -615,7 +615,7 @@ ground cover stay still.
 | `style` | `"log"` | `log` (lying on the ground) or `stump` |
 | `color`, `woodColor`, `mossColor` | brown, tan, green | Bark, cut wood and moss colours |
 | `width`, `height` | `90`, `24` (stump `40`, `30`) | Length and thickness, or a stump's width and height |
-| `moss` | `0.3` | How much moss grows along a log, 0 to 1 |
+| `moss` | `0.3` | How much moss grows along a log, 0 to 1; `false` for none |
 
 ### Cactus options (`PolyTrees.newCactus`)
 

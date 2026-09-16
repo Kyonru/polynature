@@ -172,6 +172,8 @@ local function normalize(kind, input)
   if result.rubble then
     assert(type(result.rubble)=="number" and result.rubble>=0,"rubble must be zero or greater")
   end
+  -- `false` asks for none, which reads better at a call site than a zero does.
+  if result.moss==false then result.moss=0 end
   if result.moss then
     assert(type(result.moss)=="number" and result.moss>=0 and result.moss<=1,"moss must be between 0 and 1")
   end
@@ -838,6 +840,20 @@ end
 local function addMoss(facets,rng,o,top)
   if (o.moss or 0)<=0 then return end
   local last=#facets
+  -- From above there are no upward normals to go by, so a face counts as facing the sky when it
+  -- stands high against the tallest face of the same stone. Measured that way a low, lightly cut
+  -- stone catches moss where a boulder does, whatever its size.
+  local tallest=0
+  if top then
+    for index=1,last do
+      local heights=facets[index].heights
+      if heights then
+        local sum=0
+        for _,height in ipairs(heights) do sum=sum+height end
+        tallest=math.max(tallest,sum/#heights)
+      end
+    end
+  end
   for index=1,last do
     local face=facets[index]
     local up=-(face.ny or 0)
@@ -847,7 +863,7 @@ local function addMoss(facets,rng,o,top)
       if heights then
         local sum=0
         for _,height in ipairs(heights) do sum=sum+height end
-        up=sum/#heights/math.max(1,o.height)
+        up=sum/#heights/math.max(1e-6,tallest)
       end
     end
     if up>(top and 0.45 or 0.25) and rng:random()<o.moss then
@@ -1173,59 +1189,122 @@ local function makeTopMineral(rng,o,item)
   -- The cluster's own shape first, before the host rock and rubble, whose counts follow the detail:
   -- otherwise the crystals would point elsewhere at another detail.
   local count=math.max(1,math.min(o.crystals,7))
+  local styles={"pointed","prism","diamond"}
   local crystals={}
+  local turn=range(rng,0,tau)
   for index=1,count do
     -- The first crystal stands tallest and straightest in the middle; the others lean out around it.
     local middle=index==1
+    -- The same three shapes the side view builds: pointed ones are slender and reach further,
+    -- prisms are stout and stand up, diamonds sit between the two.
+    local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
+    local slim=style=="pointed" and 0.78 or style=="prism" and 1.18 or 1
+    local lean=style=="pointed" and 1.35 or style=="prism" and 0.6 or 1
+    -- A prism hardly leans, so it needs to start further out to stand clear of its neighbours.
+    local spread=style=="prism" and 1.45 or 1
     crystals[index]={
-      angle=(index-1)/count*tau+range(rng,-0.35,0.35),
-      height=o.height*range(rng,0.45,0.85)*(middle and 1.25 or 1),
-      -- Broad enough to read as a prism rather than a spine.
-      width=o.width/math.max(2,count)*range(rng,1.1,1.6)*(middle and 1.15 or 1),
-      -- How far it reaches across the ground: upright crystals hardly at all.
-      reach=middle and range(rng,0,0.12) or range(rng,0.16,0.42),
-      start=middle and 0 or o.width*range(rng,0.03,0.12),
+      style=style,
+      angle=turn+(index-1)/count*tau+range(rng,-0.3,0.3),
+      height=o.height*range(rng,0.5,0.9)*(middle and 1.3 or 1),
+      -- Its section across. Counted against a cluster of at least three, so that a cluster of one
+      -- is a crystal with shards around it rather than one broad slab.
+      radius=o.width/(math.max(count,3)+2)*range(rng,0.95,1.45)*slim*(middle and 1.25 or 1),
+      -- How far it leans across the ground, as a share of its height: the middle one barely at all.
+      tilt=(middle and range(rng,0,0.1) or range(rng,0.12,0.4))*lean,
+      start=(middle and range(rng,0,o.width*0.04) or o.width*range(rng,0.1,0.26))*spread,
+      tone=range(rng,-0.08,0.12),
+    }
+  end
+  -- A cluster of one or two would read as a lone slab from up here, so smaller crystals crowd in
+  -- around whatever the count asked for.
+  for index=count+1,math.max(count,3) do
+    crystals[index]={
+      style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style,
+      angle=turn+range(rng,0,tau),
+      height=o.height*range(rng,0.25,0.5),
+      radius=o.width*range(rng,0.07,0.12),
+      tilt=range(rng,0.2,0.5),
+      start=o.width*range(rng,0.22,0.4),
+      tone=range(rng,-0.05,0.16),
     }
   end
   table.sort(crystals,function(a,b) return a.height<b.height end)
+  -- The host rock takes on some of the crystals' colour, so what shows between them reads as the
+  -- stone they grew out of instead of a hole in the cluster.
+  local host={o.baseColor[1]*0.62+o.color[1]*0.38,o.baseColor[2]*0.62+o.color[2]*0.38,
+    o.baseColor[3]*0.62+o.color[3]*0.38,o.baseColor[4] or 1}
   if o.baseVisible and o.baseHeight>0 then
     -- Small, so it frames the crystals rather than filling the middle.
-    local base=makeRockPiece(rng,o.width*0.5,o.height*o.baseHeight,0,o.baseColor,6,0.18,nil,0)
+    local base=makeRockPiece(rng,o.width*0.5,o.height*o.baseHeight,0,host,6,0.18,nil,0)
     addMoss(base.facets,rng,o,true)
     for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
   end
-  addRubble(item,rng,o,true,o.baseColor)
-  -- Crystals seen from overhead: an upright one is mostly its tip, a leaning one reaches out from
-  -- the cluster. Each is a prism, two body faces lit from their own sides and a bright cap where the
-  -- point faces the sky, and they are drawn shortest first so the tall ones stand over the rest.
-  local base=o.baseVisible and o.height*o.baseHeight*0.7 or 0
+  addRubble(item,rng,o,true,host)
+  -- Crystals seen from overhead: an upright one is little more than its head, a leaning one reaches
+  -- out from the cluster on a body. They are drawn shortest first, so the tall ones stand over the
+  -- rest.
+  local rockTop=o.baseVisible and o.height*o.baseHeight*0.7 or 0
   for _,crystal in ipairs(crystals) do
     local c,sn=math.cos(crystal.angle),math.sin(crystal.angle)
     local px,py=-sn,c
-    local half=crystal.width*0.5
-    local bx,by=c*crystal.start,sn*crystal.start
-    local length=crystal.height*crystal.reach
-    local tipX,tipY=bx+c*length,by+sn*length
-    local top=base+crystal.height
-    local color=shade(o.color,range(rng,-0.08,0.12))
-    -- The two long faces, each leaning to its own side.
-    -- The cap keeps most of the crystal's width, so an upright one reads as a broad top facet.
-    local capHalf=half*0.72
-    local left=Lighting.newFacet({bx-px*half,by-py*half,bx+px*half,by+py*half,
-      tipX+px*capHalf,tipY+py*capHalf,tipX-px*capHalf,tipY-py*capHalf},shade(color,0.1),
-      Lighting.unit(px*0.75+c*0.25,py*0.75+sn*0.25,1))
-    left.heights={base,base,top*0.82,top*0.82}
-    item.static[#item.static+1]=left
-    local right=Lighting.newFacet({bx,by,tipX,tipY,tipX-px*capHalf,tipY-py*capHalf,
-      bx-px*half,by-py*half},shade(color,-0.16),
-      Lighting.unit(-px*0.75+c*0.25,-py*0.75+sn*0.25,1))
-    right.heights={base,top*0.82,top*0.82,base}
-    item.static[#item.static+1]=right
-    -- The cap, brightest because it faces the sky, and the highest point of the crystal.
-    local cap=Lighting.newFacet({tipX-px*capHalf,tipY-py*capHalf,tipX+px*capHalf,tipY+py*capHalf,
-      tipX+c*capHalf*1.5,tipY+sn*capHalf*1.5},shade(color,0.3),0,0,1)
-    cap.heights={top,top,top}
-    item.static[#item.static+1]=cap
+    local radius=crystal.radius
+    local footX,footY=c*crystal.start,sn*crystal.start
+    local reach=crystal.height*crystal.tilt
+    local headX,headY=footX+c*reach,footY+sn*reach
+    local top=rockTop+crystal.height
+    local color=shade(o.color,crystal.tone)
+    -- The body, running from the crystal's foot to its head, and only where it leans far enough to
+    -- show one from up here.
+    if reach>radius*0.35 then
+      local left=Lighting.newFacet({footX+px*radius,footY+py*radius,
+        headX+px*radius*0.72,headY+py*radius*0.72,headX,headY,footX,footY},shade(color,0.06),
+        Lighting.unit(px*0.8+c*0.2,py*0.8+sn*0.2,1))
+      left.heights={rockTop,top*0.85,top*0.85,rockTop}
+      item.static[#item.static+1]=left
+      local right=Lighting.newFacet({footX,footY,headX,headY,
+        headX-px*radius*0.72,headY-py*radius*0.72,footX-px*radius,footY-py*radius},shade(color,-0.13),
+        Lighting.unit(-px*0.8+c*0.2,-py*0.8+sn*0.2,1))
+      right.heights={rockTop,top*0.85,top*0.85,rockTop}
+      item.static[#item.static+1]=right
+    end
+    -- The head: a six-sided section, longer the way the crystal leans, cut into three faces so it
+    -- catches the light like a gem instead of reading as one flat cap.
+    local head={}
+    -- A pointed head draws out to a long narrow section, a prism's stays near a regular six-sided
+    -- one, and a diamond's falls between them.
+    local narrow=crystal.style=="pointed" and 0.34 or crystal.style=="prism" and 0.12 or 0.22
+    for corner=1,6 do
+      local a=crystal.angle+(corner-0.5)/6*tau
+      local along=(1-narrow)+narrow*math.abs(math.cos(a-crystal.angle))
+      head[corner]={headX+math.cos(a)*radius*along,headY+math.sin(a)*radius*along}
+    end
+    -- A prism's faces sit closer in tone; the other two catch the light harder.
+    local faces=crystal.style=="prism" and {{1,2,3,0.22},{3,4,5,0.03},{5,6,1,-0.1}}
+      or {{1,2,3,0.34},{3,4,5,0.06},{5,6,1,-0.16}}
+    for _,face in ipairs(faces) do
+      local first,middle,last=head[face[1]],head[face[2]],head[face[3]]
+      local outX,outY=(first[1]+last[1])*0.5-headX,(first[2]+last[2])*0.5-headY
+      local piece=Lighting.newFacet({headX,headY,first[1],first[2],middle[1],middle[2],last[1],last[2]},
+        shade(color,face[4]),Lighting.unit(outX/radius*0.4,outY/radius*0.4,1))
+      piece.heights={top,top*0.97,top*0.96,top*0.97}
+      item.static[#item.static+1]=piece
+    end
+  end
+  -- Chips broken off around the cluster, more of them at a higher detail.
+  for _=1,scaled(3,0) do
+    local angle,distance=range(rng,0,tau),o.width*range(rng,0.2,0.45)
+    local x,y=math.cos(angle)*distance,math.sin(angle)*distance
+    local radius=o.width*range(rng,0.04,0.075)
+    local chip={}
+    for corner=1,5 do
+      local a=angle+(corner-0.5)/5*tau
+      chip[#chip+1]=x+math.cos(a)*radius
+      chip[#chip+1]=y+math.sin(a)*radius
+    end
+    local height=rockTop+radius*1.6
+    local piece=Lighting.newFacet(chip,shade(o.color,range(rng,-0.04,0.22)),0,0,1)
+    piece.heights={height,height,height,height,height}
+    item.static[#item.static+1]=piece
   end
   local size=recenter(item)
   item.shadowWidth=size*0.35
