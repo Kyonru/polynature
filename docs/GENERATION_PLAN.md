@@ -160,9 +160,22 @@ inset of the face they sit on, so a patch is a smaller copy of its host triangle
 Outlines get lobes and inlets at more than one scale, which is what makes a shape look grown rather
 than perturbed. A small value-noise function is all the kit needs; it has no noise of its own today.
 
-**Where.** Top-view canopies, bush masses, cap outlines, and the moss patch boundary in `addMoss`.
+**Done, for lobes.** `makeLobe`, which every bush is built from in both views, now reads its
+outline at an angle that is itself turned by a slower wave, with a finer wave on top. No noise
+function was needed after all: two sine octaves through a warped angle give the two sizes of detail
+that were missing, and the phases are drawn before anything whose count follows the detail.
 
-**Effort.** A day, including the noise function.
+**Moss patches: tried, and put back.** Warping the patch boundary the same way looked better —
+softer, lobed patches rather than a smaller copy of the face under them, clearest from the side —
+but it failed `tests/detail.lua`, turning a rock pile 13 degrees at detail 2 against a limit of
+about 11.5. The patch is warped in its own face's frame, and a stone has many small faces at a high
+detail where it has a few large ones at a low detail, so the pattern lands differently and the
+drawn shape moves with it. Doing this properly means warping in the *stone's* frame: work out the
+stone's bounds once and read the patch's turn from where it sits on the stone rather than on its
+face. That would make the moss pattern coherent across faces as well, which is worth having.
+
+**Canopies: not attempted.** `canopyRadius` already carries a per-shape wave, and the ten shapes
+are approved work; warping them is a change to the kit's centrepiece that wants its own pass.
 
 ## Phase 6 — Superformula silhouettes
 

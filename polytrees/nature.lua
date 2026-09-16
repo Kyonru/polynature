@@ -625,10 +625,19 @@ end
 makeLobe=function(rng,width,height,sectors,color,top)
   local boundary={}
   local count=scaled(math.max(9,sectors+3),5)
+  -- All three phases before anything whose count follows the detail, so the lobe keeps its shape.
   local phase=range(rng,0,tau)
+  local bend=range(rng,0,tau)
+  local fine=range(rng,0,tau)
   for index=1,count do
     local angle=(index-1)/count*tau+range(rng,-0.1,0.1)
-    local radius=(0.9+0.1*math.sin(angle*3+phase))*range(rng,0.88,1.08)
+    -- The outline is read at a turned angle rather than at the angle itself, and how far it turns
+    -- moves around the lobe: the bulges stretch on one side and gather on the other, which is what
+    -- warping the domain buys over the even scallops a plain wave gives. A finer wave on top breaks
+    -- the edge once more, so the shape reads at two sizes rather than one.
+    local warped=angle+0.38*math.sin(angle*2+bend)
+    local radius=(0.9+0.1*math.sin(warped*3+phase))*(1+0.05*math.sin(warped*7+fine))
+      *range(rng,0.88,1.08)
     local y=math.sin(angle)*height*0.5*radius
     if y>0 and not top then y=y*0.6 end
     boundary[index]={x=math.cos(angle)*width*0.5*radius,y=y}

@@ -68,3 +68,6 @@
   Lloyd's relaxation, rather than split by random lines. Its faces come out round and much of a
   size instead of as slivers, at every size of stone and every detail, and a small flat stone now
   has a face that stands above the rest for moss to catch on.
+- A bush's lobes read their outline at a turned angle rather than at the angle itself, so a lobe
+  carries bulges and inlets at two sizes instead of being a circle with one wave and some jitter on
+  it. It is what a bush is built from in both views.
