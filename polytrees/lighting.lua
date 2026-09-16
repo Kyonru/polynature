@@ -140,9 +140,17 @@ end
 
 -- A facet with its own normal. `bias` is added after the light (colour noise, a shaded
 -- underside), and `limit` clamps the light's part before it.
+--
+-- A hand-shaded colour is taken apart rather than used as it arrives: the colour it was shaded
+-- from becomes the facet's, and its tone joins the bias, so the colour style shades it the way it
+-- shades everything else. Used as it arrives, the tone would already have been mixed towards white
+-- or black before any light reached it, which is the one thing a warm light and a cool shade are
+-- there to avoid.
 function Lighting.newFacet(points, base, nx, ny, nz, bias, limit)
+  local tone = base.tone
+  if tone then base = base.base end
   local facet = {points = points, base = {base[1], base[2], base[3], base[4] or 1},
-    nx = nx, ny = ny, nz = nz, bias = bias, limit = limit, color = {}}
+    nx = nx, ny = ny, nz = nz, bias = (bias or 0) + (tone or 0), limit = limit, color = {}}
   blend(facet.color, facet.base, Lighting.amount(facet, Lighting.defaultX, Lighting.defaultY, Lighting.defaultZ))
   return facet
 end

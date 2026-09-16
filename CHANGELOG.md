@@ -57,3 +57,6 @@
   raising an error.
 - Moss from above grows on the faces that stand high against their own stone, rather than against
   the whole asset's height, so a mineral's low host rock grows it too.
+- A facet built from a hand-shaded colour keeps the colour it was shaded from and carries its tone
+  as a bias, so the colour style lights it: lit faces lean warm and shaded ones cool, instead of
+  being mixed towards white or black before any light reaches them.
