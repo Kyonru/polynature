@@ -1,0 +1,203 @@
+# Improving how assets are generated
+
+Seven changes, ordered by what they give back for the work they take. Each phase stands on its own:
+the kit keeps working if the ones after it are never done.
+
+The techniques are all established ones; the point of this plan is which part of *this* kit each one
+replaces, and how we will know it worked. Sources are listed at the end.
+
+## Rules every phase has to respect
+
+These are the constraints the kit already holds itself to, and the checks that enforce them.
+
+- **An asset's shape may not depend on its detail.** Values that decide what an asset *is* have to be
+  drawn from the rng before any loop whose count comes from `scaled()` or `activeDetail`. Enforced by
+  `tests/detail.lua`, which builds at detail 0.5, 1 and 2 and compares each asset's centroid and
+  principal axis.
+- **The CPU and GPU have to agree.** `lighting.lua`'s `blend` and the `//COLOR_STYLE` splice in
+  `shaders/material.glsl` are two implementations of one thing, checked against each other by
+  "lighting matches the CPU" (currently 0.000% of pixels differ). Any change to one is a change to
+  both, in the same commit.
+- **A batch has to look like what it batches.** "batched scenes look the same" allows 5% of drawn
+  pixels; we sit at 1.62%. Geometry changes can move this.
+- **Every seed is a promise.** Changing the order or count of rng draws changes every existing asset.
+  That is expected here, but it means each phase ends with a look at the gallery pages, not only at a
+  green suite.
+
+Run the checks with `love trees --test` (14 checks, about 9 seconds). Capture a page with
+`TREES_PAGE=<n> TREES_VIEW=top TREES_CAPTURE=1 love trees`.
+
+## Phase 1 — Hue-shifted tone in `shade()`
+
+**The problem.** `lighting.lua` already lights well: lit faces lean towards warm `{1, 0.9, 0.62}`,
+shaded faces take a cool `{0.26, 0.34, 0.66}` tint that keeps its brightness, and mid-tones get
+`saturation = 0.28` back. That is hue-shifted shading, the thing that separates stylised colour from
+flat colour.
+
+`shade(color, amount)` in `nature.lua`, which every asset uses for facet-to-facet variation, does
+something else:
+
+```lua
+local target = amount >= 0 and 1 or 0   -- pure white, or pure black
+mix(color[1], target, strength)
+```
+
+Highlights wash out towards white and shadows towards grey, and because that mixed colour becomes the
+facet's `base`, the washing happens *before* the good lighting runs. Every asset is affected: crystal
+heads, bark bands, bush lobes, petals, moss.
+
+**The change.** Give `shade` the same warm/cool treatment the renderer uses — ideally by calling
+`Lighting.blend`, so there is one implementation of "this colour, lit by this much" rather than two.
+Keep the `base`/`tone` fields it returns; `Lighting.toneFacet` and `Lighting.shape` depend on them.
+
+**Watch for.** `shade` is called at build time, when a colour style may not be the one used at draw
+time, so it cannot simply bake in the current style. Either blend with the rich constants always (the
+tone is authored intent, not lighting), or keep the amount and let the shader apply it. Decide this
+first; it shapes the rest of the phase.
+
+**Done when.** The suite stays green, the GPU/CPU check still reports 0.000%, and the Overview,
+Bushes, Flowers, Rocks and Minerals pages read as more colourful without any asset losing its form.
+
+**Effort.** An afternoon. The largest visual return in the plan.
+
+## Phase 2 — Golden-angle arrangement for anything radial
+
+**The problem.** Radial placement is a wheel with jitter: `(index - 1) / count * tau + range(...)`.
+It appears in `makeTopMineral` (crystals), the flower builders (petals), and the crown clumps in
+`tree.lua`. At low counts the spokes are visible, and two assets with the same count rhyme with each
+other.
+
+**The change.** Use the golden angle: `angle = index * 2.39996` (137.507°), with `radius = c *
+math.sqrt(index)` where the arrangement should fill a disc rather than a ring (Vogel's model). It
+never repeats, and it stays even at any count.
+
+**Where.** `makeTopMineral` first, since crystal clusters show it most; then petals, then crown
+clumps.
+
+**Done when.** Clusters of 3–7 crystals no longer read as spokes, and `tests/detail.lua` still
+passes — the angle is drawn per index, so it stays ahead of the detail-dependent loops.
+
+**Effort.** Two lines per site.
+
+## Phase 3 — Bridson sampling for scatter
+
+**The problem.** `scatter.lua` throws darts: about `area / room² × weight/total × 4` random points,
+each tested against a spatial hash by `fits`. Most darts late in a pass are rejected, so density is
+uneven and scenes keep visible holes; raising the dart count costs time without filling them.
+
+**The change.** Bridson's algorithm gives the same minimum spacing in O(n), with no wasted darts: keep
+an active list, and for each active point try `k` candidates in the annulus between r and 2r, keeping
+the first that fits. `spacing` is already Poisson's r, and the existing spatial hash is the
+acceleration grid Bridson wants, so `fits` can stay as the test.
+
+`understory` (which lets small things sit closer to big ones) and `avoid`/`mask` stay exactly as they
+are — they are all inside `fits`.
+
+**Clumps.** The clump loop already is a Matérn cluster process: pick a parent, scatter children within
+`clumpSpread`. Under Bridson it becomes seeding the active list from parent points, which is the same
+idea with fewer retries.
+
+**Done when.** "scatter repeats itself" and "scatter keeps ground clear" stay green, a meadow places
+more assets than today for the same or less time, and the Scenes page shows no bald patches.
+
+**Effort.** A day, self-contained, well covered by existing checks.
+
+## Phase 4 — Voronoi facets for stone
+
+**The problem.** `makeRockPiece` cuts a hull by repeatedly splitting the largest region along a random
+line. The cuts are uneven: some faces end as slivers, and the fan triangulation puts most corners on
+the hull. That is why a mineral's low host rock had no high central face for moss to catch, and why
+`addMoss` now has to measure a face against the tallest face of its own stone.
+
+**The change.** Scatter seeds inside the hull, build their Voronoi cells, clip against the hull, and
+run two or three **Lloyd relaxation** iterations so the cells become centroidal — round, similarly
+sized, the pattern faceted-rock generators use and the same idea as Voronoi fracture in production
+shatter tools.
+
+Cheap version, if a full Voronoi is more than we want in the kit: jittered-grid seeds, then relax by
+moving each seed to the centroid of the points nearest it.
+
+**Also gets fixed.** Face heights become predictable, so `heightAt` and the moss threshold stop
+fighting the cut pattern. `sectors` and `mergeChance` keep their meaning: seed count, and how much
+relaxation merges neighbours.
+
+**Done when.** Rocks and minerals show even facets at every size, `tests/detail.lua` still holds
+(seeds drawn before the detail-dependent relaxation count), and the Rocks page reads at least as well
+as `rocks_top_v4` does today.
+
+**Effort.** Two days. The most new code of any phase.
+
+## Phase 5 — Domain warping for outlines
+
+**The problem.** Outlines are circles with per-corner jitter: `radius * range(rng, 0.8, 1.08)`. They
+read as circles with noise on them, because that is what they are. Moss patches are worse — a straight
+inset of the face they sit on, so a patch is a smaller copy of its host triangle.
+
+**The change.** Warp the domain before sampling the radius: `fbm(p + fbm(p))`, Quilez's technique.
+Outlines get lobes and inlets at more than one scale, which is what makes a shape look grown rather
+than perturbed. A small value-noise function is all the kit needs; it has no noise of its own today.
+
+**Where.** Top-view canopies, bush masses, cap outlines, and the moss patch boundary in `addMoss`.
+
+**Effort.** A day, including the noise function.
+
+## Phase 6 — Superformula silhouettes
+
+**The problem.** Crown shapes are ten hand-tuned branches in `makeCanopy`, each with its own warp.
+Adding an eleventh means writing another one.
+
+**The change.** Gielis's superformula gives a family instead of a list:
+
+```
+r(φ) = ( |cos(mφ/4) / a|^n2 + |sin(mφ/4) / b|^n3 ) ^ (-1/n1)
+```
+
+`m` sets how many lobes, the exponents set full versus pinched. Named shapes become parameter sets,
+and a seed can sample the space between them.
+
+**Watch for.** The existing ten shapes are approved work. This phase is only worth doing if the named
+shapes survive as presets that look like themselves; if they cannot be expressed, keep them and use
+the formula only for new ones.
+
+**Effort.** A day for the function, longer to re-tune the presets.
+
+## Phase 7 — Space colonization for branching
+
+**The problem.** Limbs, fern fronds and prickly-pear pads are placed by rules written per asset. They
+are symmetrical in a way real branching is not, and each new branching asset is new code.
+
+**The change.** Runions' space colonization: scatter attraction points in the volume the plant should
+fill, grow branches towards them, remove points as they are reached. It breaks the symmetry L-systems
+carry and fills a given silhouette, which suits a kit where the silhouette is the thing being
+authored.
+
+**Effort.** A project, not an afternoon. Worth it for trees and ferns; not for anything smaller.
+
+## Colour, as a thread through several phases
+
+Quilez's cosine palettes — `color(t) = a + b·cos(2π(c·t + d))` — give a whole coherent family from
+four vectors. They would suit the `palette` option, the biome `colors` lists, and per-facet variation
+inside one asset (a crystal cluster sampling one palette rather than each face rolling its own
+range). Fold this into Phase 1 if the `shade` work makes it natural, or leave it until after Phase 4.
+
+## Order
+
+1, 2 first — both are short and both improve every asset. Then 3 and 4, which are real algorithms but
+sit behind checks we already trust. Then 5 and 6 as appearance work. 7 last, or never, depending on
+whether the kit wants branching that good.
+
+## Sources
+
+- Hue shifting: [Blue Canary](https://www.blue-canary.net/miniature-painting/painting-tips-and-guides/hue-shifting/),
+  [Kuroonehalf](https://kuroonehalf.com/2022/08/07/hue-shifting-tutorial/),
+  [Pixelorama docs](https://orama-interactive.github.io/Pixelorama-Docs/user_manual/shading/)
+- Poisson-disk sampling: [Bridson, SIGGRAPH 2007](https://www.cs.ubc.ca/~rbridson/docs/bridson-siggraph07-poissondisk.pdf),
+  [an improved version](https://extremelearning.com.au/an-improved-version-of-bridsons-algorithm-n-for-poisson-disc-sampling/)
+- Voronoi and relaxation: [Lloyd's relaxation](https://www.jasondavies.com/lloyd/),
+  [centroidal Voronoi tessellation](https://en.wikipedia.org/wiki/Centroidal_Voronoi_tessellation),
+  [Voronoi shattering](https://www.joesfer.com/?p=60)
+- Phyllotaxis: [the golden angle in phyllotaxis](https://www.nature.com/articles/srep15358)
+- Silhouettes: [the superformula](https://en.wikipedia.org/wiki/Superformula)
+- Colour and warping: [Quilez on palettes](https://iquilezles.org/articles/palettes/)
+- Branching: [Runions et al., Modeling Trees with a Space Colonization Algorithm](https://algorithmicbotany.org/papers/colonization.egwnp2007.large.pdf),
+  [2D experiments](https://jasonwebb.github.io/2d-space-colonization-experiments/)
