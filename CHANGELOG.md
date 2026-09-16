@@ -30,6 +30,9 @@
 - **Rendering styles** (since 0.2.0): GPU lighting from any direction, rich, classic and toon colour
   styles, facet-outline surfaces, custom GLSL styles, post effects (outline, oil paint, custom),
   themes with colour grading, cast shadows and a detail level.
+- **Checks.** `love trees --test` runs the kit's own checks headlessly and exits non-zero if any
+  fail: GPU lighting against the CPU reference, custom styles and post effects, scattered scenes,
+  batching and instanced wind, clump sway, pushers, and sprite sheets.
 - An example scene (`love trees --scene`) and a gallery with a clickable toolbar, Undergrowth,
   Growth and Scenes pages, and sheet export.
 

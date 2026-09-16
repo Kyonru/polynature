@@ -122,6 +122,16 @@ right-click to step back.
 - `E`: export the page's assets as a sprite sheet (PNG and JSON) to the save directory
 - `Escape`: quit
 
+## Checks
+
+The kit's own checks run headlessly and exit non-zero if anything fails, so a build server can use
+them. They cover GPU lighting against the CPU reference, custom styles and post effects, scattered
+scenes, batching and instanced wind, clump sway, pushers, and sprite sheets:
+
+```sh
+/Applications/love.app/Contents/MacOS/love trees --test
+```
+
 ## Example scene
 
 `examples/scene.lua` uses the kit the way a game would: a 6,000-wide forest scattered and batched,
@@ -161,6 +171,9 @@ polytrees/
   sheet.lua             sprite sheets
 examples/
   scene.lua             example scene: love trees --scene
+tests/
+  init.lua              the check runner: love trees --test
+  *.lua                 one file per area
   species.lua           tree species
   detail.lua            the default detail
   nature.lua            bush, flower, rock, and mineral generators

@@ -1,7 +1,12 @@
--- `love trees --scene` runs the example scene in examples/scene.lua instead of the gallery.
+-- `love trees --scene` runs the example scene in examples/scene.lua instead of the gallery, and
+-- `love trees --test` runs the kit's checks in tests/ and quits.
 for _, value in ipairs(arg or {}) do
   if value == "--scene" then
     require("examples.scene")
+    return
+  end
+  if value == "--test" then
+    require("tests")()
     return
   end
 end
