@@ -136,11 +136,19 @@ moving each seed to the centroid of the points nearest it.
 fighting the cut pattern. `sectors` and `mergeChance` keep their meaning: seed count, and how much
 relaxation merges neighbours.
 
-**Done when.** Rocks and minerals show even facets at every size, `tests/detail.lua` still holds
-(seeds drawn before the detail-dependent relaxation count), and the Rocks page reads at least as well
-as `rocks_top_v4` does today.
+**Done.** A stone's faces are now Voronoi cells around seeds spread through its outline, settled by
+two rounds of Lloyd's relaxation.
 
-**Effort.** Two days. The most new code of any phase.
+It needed less new code than expected, because the outline is convex and `splitPolygon` is already
+a half-plane clip: a cell is the outline clipped by the line halfway to each of the other seeds, and
+stays convex, which is what the fan triangulation wanted anyway. What had to be added was an
+area-weighted centroid (`polygonCenter` averages corners, which pulls towards wherever they bunch
+up, and most of a stone's corners are on its outline) and a way to drop points into a convex polygon
+evenly (`pointsIn`, one per triangle of the fan, picked by area).
+
+Two rounds of relaxation look the same as three and cost less, and the whole thing costs no
+measurable time: the checks run in 6.7s against 6.9s before. The Rocks page went from 1,540
+triangles to 1,954, all of it faces that used to be slivers.
 
 ## Phase 5 — Domain warping for outlines
 

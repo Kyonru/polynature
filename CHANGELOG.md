@@ -64,3 +64,7 @@
   a circle between them, so neither reads as spokes and no two clusters repeat. Ferns, bush lobes
   and the leaves at a flower's foot keep even spacing, having too few parts for the golden angle to
   fill the circle without leaving a gap.
+- A stone is cut into the ground closest to each of a handful of seeds, settled by two rounds of
+  Lloyd's relaxation, rather than split by random lines. Its faces come out round and much of a
+  size instead of as slivers, at every size of stone and every detail, and a small flat stone now
+  has a face that stands above the rest for moss to catch on.

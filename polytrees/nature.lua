@@ -751,6 +751,91 @@ end
 -- A rock piece carved rather than scattered: a convex outline is cut by a few straight lines into
 -- flat faces, each lit as one plane leaning outwards from the middle of the rock, so it reads as
 -- chiselled stone with sharp edges between the faces. More `mergeChance` means fewer, larger faces.
+-- The middle of a polygon by area, which is where a seed wants to sit. The average of the corners
+-- pulls towards wherever they happen to bunch up, which is most of them on a stone's outline.
+local function polygonCentroid(polygon)
+  local twice,cx,cy=0,0,0
+  for index=1,#polygon do
+    local a,b=polygon[index],polygon[index%#polygon+1]
+    local cross=a.x*b.y-b.x*a.y
+    twice=twice+cross
+    cx,cy=cx+(a.x+b.x)*cross,cy+(a.y+b.y)*cross
+  end
+  if math.abs(twice)<1e-9 then return polygonCenter(polygon) end
+  return cx/(3*twice),cy/(3*twice)
+end
+
+-- `count` points through a convex polygon. Each lands in one triangle of its fan, picked by area,
+-- so they spread over the whole shape instead of gathering near the corner the fan turns about.
+local function pointsIn(polygon,count,rng)
+  local slices,total={},0
+  for index=2,#polygon-1 do
+    local a,b,c=polygon[1],polygon[index],polygon[index+1]
+    total=total+math.abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))*0.5
+    slices[#slices+1]={index=index,upTo=total}
+  end
+  local points={}
+  for _=1,count do
+    local pick,chosen=rng:random()*total,slices[#slices]
+    for _,slice in ipairs(slices) do
+      if pick<=slice.upTo then
+        chosen=slice
+        break
+      end
+    end
+    local a,b,c=polygon[1],polygon[chosen.index],polygon[chosen.index+1]
+    local u,v=rng:random(),rng:random()
+    if u+v>1 then u,v=1-u,1-v end
+    points[#points+1]={x=a.x+(b.x-a.x)*u+(c.x-a.x)*v,y=a.y+(b.y-a.y)*u+(c.y-a.y)*v}
+  end
+  return points
+end
+
+-- A stone's faces: the part of it closer to each seed than to any other, which is what a Voronoi
+-- diagram is, settled by moving every seed to the middle of its own face and working it out again
+-- (Lloyd's relaxation). A few rounds of that and the faces come out round and much of a size.
+-- Since the outline is convex, a face is only ever the outline clipped by the line halfway to each
+-- of the other seeds, and stays convex, which is what the triangulation below wants.
+local function relaxedCells(polygon,seeds,minimum)
+  local cells
+  local function build()
+    cells={}
+    for index,seed in ipairs(seeds) do
+      local cell=polygon
+      for other,rival in ipairs(seeds) do
+        if other~=index and #cell>=3 then
+          local dx,dy=rival.x-seed.x,rival.y-seed.y
+          cell=splitPolygon(cell,(seed.x+rival.x)*0.5,(seed.y+rival.y)*0.5,-dy,dx)
+        end
+      end
+      cells[index]=cell
+    end
+  end
+  -- Two rounds settle the seeds as far as the eye can tell, and every round costs another pass of
+  -- every seed against every other.
+  for _=1,2 do
+    build()
+    for index,cell in ipairs(cells) do
+      if #cell>=3 then seeds[index].x,seeds[index].y=polygonCentroid(cell) end
+    end
+  end
+  build()
+  -- A seed that ended up with a sliver is dropped, and the rest divide the stone between them.
+  local kept={}
+  for index,cell in ipairs(cells) do
+    if #cell>=3 and polygonArea(cell)>=minimum then kept[#kept+1]=seeds[index] end
+  end
+  if #kept>0 and #kept<#seeds then
+    seeds=kept
+    build()
+  end
+  local regions={}
+  for _,cell in ipairs(cells) do
+    if #cell>=3 then regions[#regions+1]=cell end
+  end
+  return regions
+end
+
 local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palette,topY)
   local boundary
   if topY then
@@ -777,27 +862,11 @@ local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palett
   end
 
   local hull=convexHull(boundary)
-  local regions={hull}
-  -- Small stones get fewer cuts than big ones, so piles of pebbles stay calm.
-  local cuts=(sectors-1-math.floor((mergeChance or 0.22)*4))*math.min(1,math.sqrt(width*height)/48)
-  cuts=math.max(activeDetail<1 and 1 or 2,math.min(8*math.max(1,activeDetail),math.floor(cuts*activeDetail+0.5)))
+  -- Small stones get fewer faces than big ones, so piles of pebbles stay calm.
+  local faces=(sectors-1-math.floor((mergeChance or 0.22)*4))*math.min(1,math.sqrt(width*height)/48)
+  faces=math.max(activeDetail<1 and 1 or 2,math.min(8*math.max(1,activeDetail),math.floor(faces*activeDetail+0.5)))+1
   local minimum=width*height*0.02
-  for _=1,cuts do
-    local largest,largestArea=1,-1
-    for index,region in ipairs(regions) do
-      local area=polygonArea(region)
-      if area>largestArea then largest,largestArea=index,area end
-    end
-    local region=regions[largest]
-    local cx,cy=polygonCenter(region)
-    local angle=range(rng,0,math.pi)
-    local first,second=splitPolygon(region,cx+range(rng,-width*0.1,width*0.1),
-      cy+range(rng,-height*0.1,height*0.1),math.cos(angle),math.sin(angle))
-    if #first>=3 and #second>=3 and polygonArea(first)>minimum and polygonArea(second)>minimum then
-      regions[largest]=first
-      regions[#regions+1]=second
-    end
-  end
+  local regions=relaxedCells(hull,pointsIn(hull,faces,rng),minimum)
 
   local facets,edges={},{}
   local outline={}
