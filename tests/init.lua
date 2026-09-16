@@ -63,7 +63,7 @@ function Helpers.near(a, b, allowed)
   return math.abs(a - b) <= (allowed or 0.001)
 end
 
-for _, name in ipairs({"lighting", "styles", "scatter", "batch", "wind", "sheet"}) do
+for _, name in ipairs({"lighting", "styles", "scatter", "batch", "wind", "sheet", "detail"}) do
   require("tests." .. name)(Tests)
 end
 

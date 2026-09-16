@@ -906,13 +906,18 @@ local function makeRock(rng,o,item)
     {-0.49,0.35,0.40}, {0.50,0.34,0.44}, {-0.12,0.32,0.36},
     { 0.18,0.27,0.31},
   }
+  -- Every stone's size and place first: makeRockPiece cuts more faces at a higher detail, so drawing
+  -- these between the pieces would shuffle the pile as the detail changed.
+  local stones={}
   for index=1,pieces do
     local p=arrangement[index]
-    local width=o.width*p[2]*range(rng,0.91,1.08)
-    local height=o.height*p[3]*range(rng,0.90,1.08)
-    local x=o.width*p[1]+range(rng,-2.5,2.5)
-    local group=makeRockPiece(rng,width,height,x,
-      shade(o.color,range(rng,-0.10,0.12)),o.sectors,o.mergeChance,o.palette)
+    stones[index]={width=o.width*p[2]*range(rng,0.91,1.08),height=o.height*p[3]*range(rng,0.90,1.08),
+      x=o.width*p[1]+range(rng,-2.5,2.5),color=shade(o.color,range(rng,-0.10,0.12))}
+  end
+  for index=1,pieces do
+    local stone=stones[index]
+    local group=makeRockPiece(rng,stone.width,stone.height,stone.x,
+      stone.color,o.sectors,o.mergeChance,o.palette)
     addMoss(group.facets,rng,o,false)
     group.edgeColor=o.edgeColor
     group.edgeWidth=o.edgeWidth
@@ -1076,13 +1081,20 @@ end
 
 local function makeTopRock(rng,o,item)
   local pieces=math.max(1,math.min(o.pieces,7))
+  -- As from the side: where each stone sits, before any of the detail-dependent cutting.
+  local stones={}
   for index=1,pieces do
     local angle=index*2.4
     local distance=index==1 and 0 or o.width*range(rng,0.22,0.36)
-    local size=o.width*(index==1 and 0.8 or range(rng,0.3,0.5))
-    local height=o.height*(index==1 and 1 or range(rng,0.4,0.7))
-    local group=makeRockPiece(rng,size,height,math.cos(angle)*distance,shade(o.color,range(rng,-0.10,0.12)),
-      o.sectors,o.mergeChance,o.palette,math.sin(angle)*distance)
+    stones[index]={x=math.cos(angle)*distance,y=math.sin(angle)*distance,
+      size=o.width*(index==1 and 0.8 or range(rng,0.3,0.5)),
+      height=o.height*(index==1 and 1 or range(rng,0.4,0.7)),
+      color=shade(o.color,range(rng,-0.10,0.12))}
+  end
+  for index=1,pieces do
+    local stone=stones[index]
+    local group=makeRockPiece(rng,stone.size,stone.height,stone.x,stone.color,
+      o.sectors,o.mergeChance,o.palette,stone.y)
     addMoss(group.facets,rng,o,true)
     group.edgeColor=o.edgeColor
     group.edgeWidth=o.edgeWidth
@@ -1158,18 +1170,9 @@ local function makeTopFlower(rng,o,item)
 end
 
 local function makeTopMineral(rng,o,item)
-  if o.baseVisible and o.baseHeight>0 then
-    -- Small, so it frames the crystals rather than filling the middle.
-    local base=makeRockPiece(rng,o.width*0.5,o.height*o.baseHeight,0,o.baseColor,6,0.18,nil,0)
-    addMoss(base.facets,rng,o,true)
-    for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
-  end
-  addRubble(item,rng,o,true,o.baseColor)
-  -- Crystals seen from overhead: an upright one is mostly its tip, a leaning one reaches out from
-  -- the cluster. Each is a prism, two body faces lit from their own sides and a bright cap where the
-  -- point faces the sky, and they are drawn shortest first so the tall ones stand over the rest.
+  -- The cluster's own shape first, before the host rock and rubble, whose counts follow the detail:
+  -- otherwise the crystals would point elsewhere at another detail.
   local count=math.max(1,math.min(o.crystals,7))
-  local base=o.baseVisible and o.height*o.baseHeight*0.7 or 0
   local crystals={}
   for index=1,count do
     -- The first crystal stands tallest and straightest in the middle; the others lean out around it.
@@ -1185,6 +1188,17 @@ local function makeTopMineral(rng,o,item)
     }
   end
   table.sort(crystals,function(a,b) return a.height<b.height end)
+  if o.baseVisible and o.baseHeight>0 then
+    -- Small, so it frames the crystals rather than filling the middle.
+    local base=makeRockPiece(rng,o.width*0.5,o.height*o.baseHeight,0,o.baseColor,6,0.18,nil,0)
+    addMoss(base.facets,rng,o,true)
+    for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
+  end
+  addRubble(item,rng,o,true,o.baseColor)
+  -- Crystals seen from overhead: an upright one is mostly its tip, a leaning one reaches out from
+  -- the cluster. Each is a prism, two body faces lit from their own sides and a bright cap where the
+  -- point faces the sky, and they are drawn shortest first so the tall ones stand over the rest.
+  local base=o.baseVisible and o.height*o.baseHeight*0.7 or 0
   for _,crystal in ipairs(crystals) do
     local c,sn=math.cos(crystal.angle),math.sin(crystal.angle)
     local px,py=-sn,c
@@ -1646,6 +1660,9 @@ local function makeTopLog(rng,o,item)
   else
     -- Lying on the ground: rounded bark along the top, lit on one side, with an end of cut wood.
     local length,r=o.width,o.height*0.5
+    -- Which way it lies, drawn before anything whose count depends on the detail, so the log points
+    -- the same way however finely it is built.
+    local angle=range(rng,-0.6,0.6)
     local segments=scaled(5,2)
     local left,right=-length*0.5,length*0.5
     for i=0,segments-1 do
@@ -1666,7 +1683,6 @@ local function makeTopLog(rng,o,item)
       item.static[#item.static].heights={r*2,r*2,r*2,r*2}
       item.static[#item.static].material=3
     end
-    local angle=range(rng,-0.6,0.6)
     for index=from,#item.static do rotatePoints(item.static[index].points,angle) end
   end
   item.shadowWidth=o.width*0.45
