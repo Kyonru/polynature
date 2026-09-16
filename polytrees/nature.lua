@@ -942,6 +942,21 @@ end
 local function addMoss(facets,rng,o,top)
   if (o.moss or 0)<=0 then return end
   local last=#facets
+  -- The stone's own frame, worked out once: where its middle is and how far it reaches. Patches are
+  -- shaped against this rather than against the face each one sits on, so the pattern belongs to the
+  -- stone and carries across its faces. Shaped against the face, it lands differently when a stone
+  -- is cut into many small faces than into a few large ones, which is to say it moves with detail.
+  local minX,minY,maxX,maxY=math.huge,math.huge,-math.huge,-math.huge
+  for index=1,last do
+    local points=facets[index].points
+    for k=1,#points-1,2 do
+      minX,maxX=math.min(minX,points[k]),math.max(maxX,points[k])
+      minY,maxY=math.min(minY,points[k+1]),math.max(maxY,points[k+1])
+    end
+  end
+  local stoneX,stoneY=(minX+maxX)*0.5,(minY+maxY)*0.5
+  local span=math.max(1e-6,math.max(maxX-minX,maxY-minY)*0.5)
+  local bend,phase=range(rng,0,tau),range(rng,0,tau)
   -- From above there are no upward normals to go by, so a face counts as facing the sky when it
   -- stands high against the tallest face of the same stone. Measured that way a low, lightly cut
   -- stone catches moss where a boulder does, whatever its size.
@@ -981,7 +996,13 @@ local function addMoss(facets,rng,o,top)
       local anchorY=top and cy or cy+(highest-cy)*0.45
       local patch={}
       for k=1,#points-1,2 do
-        local inset=range(rng,0.3,0.55)
+        -- How far in a corner pulls is read off where it sits on the stone, at an angle turned by a
+        -- slower wave, with how far out it lies folded in. Neighbouring corners come in together, so
+        -- a patch grows lobes and inlets rather than being its face again at a smaller size.
+        local angle=math.atan2(points[k+1]-stoneY,points[k]-stoneX)
+        local reach=math.sqrt((points[k]-stoneX)^2+(points[k+1]-stoneY)^2)/span
+        local warped=angle+0.5*math.sin(angle*2+bend)
+        local inset=0.42+0.15*math.sin(warped*3+phase+reach*1.6)
         patch[#patch+1]=cx+(points[k]-cx)*inset
         patch[#patch+1]=anchorY+(points[k+1]-anchorY)*inset
       end

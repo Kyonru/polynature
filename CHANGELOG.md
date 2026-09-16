@@ -75,3 +75,7 @@
   apart, so a cluster is a family of neighbouring hues instead of one colour at several
   brightnesses. How far they walk follows how much colour there is to walk with: a pale quartz
   stays a pale quartz rather than becoming a handful of pastels.
+- Moss patches take their shape from where they sit on the stone rather than from the face they
+  grow on, so a patch has lobes and inlets instead of being its face again at a smaller size, and
+  the moss reads as one growth across a stone rather than as a mark on each face. It also holds its
+  shape far better as the detail changes than the old patch did.
