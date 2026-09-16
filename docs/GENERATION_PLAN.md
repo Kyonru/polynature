@@ -236,11 +236,36 @@ The right colour work for stone is the `palette` option it already has.
 **Still open:** the biome `colors` lists, which are hand-written and would become a palette each.
 That changes every scene's colour, so it wants its own pass and its own before-and-afters.
 
-## Order
+## Where this stands
 
-1, 2 first — both are short and both improve every asset. Then 3 and 4, which are real algorithms but
-sit behind checks we already trust. Then 5 and 6 as appearance work. 7 last, or never, depending on
-whether the kit wants branching that good.
+Done: 1 (hue-shifted tone), 2 (golden angle, kept at two of the five sites it was tried at), 4
+(Voronoi facets), 5 for lobes and, on a second try, for moss patches, and the colour walk for
+clusters.
+
+Dropped, with the numbers written down above: 3 (Bridson sampling), twice.
+
+Left: 6 and 7, and the biome colour lists.
+
+Those three are a different size from everything above, and all three touch work that is already
+approved, so none of them should be started as a side effect of something else. 6 replaces
+`canopyRadius`, which means re-tuning ten crown shapes until each still looks like itself. 7 is a
+project. The colour lists are hand-picked, and a hand-picked list of four colours is a fair fight
+against a generated one, so that pass is as likely to end like phase 3 as like phase 4 — worth
+trying, worth measuring, and worth putting back if it does not earn its place.
+
+## What each phase taught, since it applies to the ones left
+
+A phase is worth keeping only where it is visibly better, and several were not: the golden angle did
+nothing for bushes and flowers and hurt ferns, Bridson hurt every biome, and both were put back
+where they did not pay. Judge each site on its own before-and-after rather than the idea as a whole.
+
+The checks catch what looking does not. The detail check caught moss patches moving with the detail,
+which no capture would have shown, and improved when the cause was fixed properly. The GPU/CPU
+parity check held every phase honest about lighting.
+
+Measure the cost as well as the look. Bridson's cost showed up as half as much time again; Voronoi's
+looked like double until it turned out to be noise from queued captures, and two runs put it at
+parity.
 
 ## Sources
 
