@@ -212,9 +212,22 @@ authored.
 ## Colour, as a thread through several phases
 
 Quilez's cosine palettes — `color(t) = a + b·cos(2π(c·t + d))` — give a whole coherent family from
-four vectors. They would suit the `palette` option, the biome `colors` lists, and per-facet variation
-inside one asset (a crystal cluster sampling one palette rather than each face rolling its own
-range). Fold this into Phase 1 if the `shade` work makes it natural, or leave it until after Phase 4.
+four vectors.
+
+**Done, for clusters.** `walk` takes a colour and a place along the cluster and returns the colour
+beside it: the author's colour is the middle of the family rather than being replaced by it, which
+matters because `color` is an option somebody sets and expects to see. It is a function of the
+part's index, not of the rng, so nothing about the draw order or the detail moves.
+
+The one thing worth knowing: a fixed step is wrong. Walking a pale quartz as far as a saturated
+amethyst turns it into pastels, because the step is a large share of what colour it has. The step
+now follows the colour's own chroma, and quartz stays quartz.
+
+**Not worth doing for stone.** Rocks are grey, so chroma is near zero and the walk is near nothing.
+The right colour work for stone is the `palette` option it already has.
+
+**Still open:** the biome `colors` lists, which are hand-written and would become a palette each.
+That changes every scene's colour, so it wants its own pass and its own before-and-afters.
 
 ## Order
 

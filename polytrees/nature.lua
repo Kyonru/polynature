@@ -89,6 +89,25 @@ local function shade(color, amount)
   }
 end
 
+-- A short walk around a colour, the way a cosine palette works: the colour itself at t=0, and a
+-- turn through the hues beside it as t runs to 1, each channel a third of a cycle behind the last.
+-- Spread across the parts of one asset it makes a family of colours, where shading the one colour
+-- only ever gives that colour lighter and darker. The author's colour stays the middle of it.
+local function walk(color, t, amount)
+  local high = math.max(color[1], color[2], color[3])
+  local low = math.min(color[1], color[2], color[3])
+  -- How far it walks follows how much colour there is to walk with. A pale stone has no hue to
+  -- speak of, and moving it as far as a saturated one turns quartz into a handful of pastels.
+  local reach = amount * (0.35 + 0.65 * (high - low))
+  local turn = t * tau
+  return {
+    color[1] + reach * math.cos(turn),
+    color[2] + reach * math.cos(turn + tau / 3),
+    color[3] + reach * math.cos(turn + tau * 2 / 3),
+    color[4] or 1,
+  }
+end
+
 local function copyColor(value, name)
   assert(type(value)=="table" and #value>=3, name.." must be an RGB or RGBA table")
   return {value[1],value[2],value[3],value[4] or 1}
@@ -1089,7 +1108,8 @@ local function makeMineral(rng,o,item)
     local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
     -- Crystals fan out from the middle of the cluster, as they grow from one seed point.
     crystalBuilders[style](item,rng,x,height,width,
-      x*0.35+range(rng,-width*0.3,width*0.3),shade(o.color,range(rng,-0.10,0.14)))
+      x*0.35+range(rng,-width*0.3,width*0.3),
+      shade(walk(o.color,(index-1)/count,0.07),range(rng,-0.10,0.14)))
   end
   -- Small shards break out around the foot of the cluster.
   for _=1,math.floor(count*0.6*activeDetail) do
@@ -1287,6 +1307,7 @@ local function makeTopMineral(rng,o,item)
     local spread=style=="prism" and 1.45 or 1
     crystals[index]={
       style=style,
+      t=(index-1)/math.max(count,3),
       angle=turn+(index-1)*golden+range(rng,-0.12,0.12),
       height=o.height*range(rng,0.5,0.9)*(middle and 1.3 or 1),
       -- Its section across. Counted against a cluster of at least three, so that a cluster of one
@@ -1303,6 +1324,7 @@ local function makeTopMineral(rng,o,item)
   for index=count+1,math.max(count,3) do
     crystals[index]={
       style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style,
+      t=(index-1)/math.max(count,3),
       angle=turn+range(rng,0,tau),
       height=o.height*range(rng,0.25,0.5),
       radius=o.width*range(rng,0.07,0.12),
@@ -1335,7 +1357,7 @@ local function makeTopMineral(rng,o,item)
     local reach=crystal.height*crystal.tilt
     local headX,headY=footX+c*reach,footY+sn*reach
     local top=rockTop+crystal.height
-    local color=shade(o.color,crystal.tone)
+    local color=shade(walk(o.color,crystal.t or 0,0.07),crystal.tone)
     -- The body, running from the crystal's foot to its head, and only where it leans far enough to
     -- show one from up here.
     if reach>radius*0.35 then

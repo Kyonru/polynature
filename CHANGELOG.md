@@ -71,3 +71,7 @@
 - A bush's lobes read their outline at a turned angle rather than at the angle itself, so a lobe
   carries bulges and inlets at two sizes instead of being a circle with one wave and some jitter on
   it. It is what a bush is built from in both views.
+- The crystals of a cluster walk around the colour they were given, a step of a cosine palette
+  apart, so a cluster is a family of neighbouring hues instead of one colour at several
+  brightnesses. How far they walk follows how much colour there is to walk with: a pale quartz
+  stays a pale quartz rather than becoming a handful of pastels.
