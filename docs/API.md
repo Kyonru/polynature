@@ -551,10 +551,9 @@ stems, some stems away from the middle carry a closed bud instead of a bloom.
 | `shadow` | `true` | Draw the soft ground shadow |
 
 Each stone is a convex outline cut by straight lines into flat faces, each lit as one plane
-leaning outwards from the middle of the stone, so stones read as chiselled with sharp edges. A dark
-skirt where the stone meets the ground settles it into the ground rather than on it, moss grows in
-patches inset from the edges of the faces that look up (from above, on whatever stands highest), and
-rubble lies at the foot. Moss is a herb to the seasons, drying to straw through autumn.
+leaning outwards from the middle of the stone, so stones read as chiselled with sharp edges. Moss
+grows in patches inset from the edges of the faces that look up (from above, on whatever stands
+highest), and rubble lies at the foot. Moss is a herb to the seasons, drying to straw through autumn.
 
 ## Mineral options
 

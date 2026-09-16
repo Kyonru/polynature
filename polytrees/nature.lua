@@ -204,7 +204,7 @@ end
 -- placed with appendTranslatedFacets, defined below with the flower helpers.
 local makeLobe
 local appendTranslatedFacets
--- A lit oval, defined below with the undergrowth helpers; rocks use it for the ground they sit in.
+-- A lit oval, defined below with the undergrowth helpers that use it.
 local oval
 -- The light's share of a lobe facet's shade, before its colour noise.
 local lobeLimit={-0.48,0.34}
@@ -879,16 +879,6 @@ local function addMoss(facets,rng,o,top)
   end
 end
 
--- A shallow dark skirt where stone meets the ground, so it sits in the ground rather than on it.
-local function addGroundBase(item,o,top)
-  if top then
-    -- From above the stone covers its own footing, so the skirt is only a hint around the rim.
-    oval(item.static,shade(o.color,-0.16),0,0,o.width*0.42,o.width*0.39,0,10,0.04,0.5,0.2)
-  else
-    oval(item.static,shade(o.color,-0.32),0,-1.5,o.width*0.5,o.height*0.1,0,10,0.05)
-  end
-end
-
 -- A few small stones at the foot, drawn after the rock so they read as rubble in front of it.
 local function addRubble(item,rng,o,top,color)
   local count=math.floor((o.rubble or 0)*activeDetail+0.5)
@@ -911,7 +901,6 @@ end
 
 local function makeRock(rng,o,item)
   local pieces=math.max(1,math.min(o.pieces,7))
-  addGroundBase(item,o,false)
   local arrangement={
     { 0.00,0.86,1.18}, {-0.30,0.59,0.67}, {0.31,0.56,0.72},
     {-0.49,0.35,0.40}, {0.50,0.34,0.44}, {-0.12,0.32,0.36},
@@ -1087,7 +1076,6 @@ end
 
 local function makeTopRock(rng,o,item)
   local pieces=math.max(1,math.min(o.pieces,7))
-  addGroundBase(item,o,true)
   for index=1,pieces do
     local angle=index*2.4
     local distance=index==1 and 0 or o.width*range(rng,0.22,0.36)
@@ -1171,36 +1159,59 @@ end
 
 local function makeTopMineral(rng,o,item)
   if o.baseVisible and o.baseHeight>0 then
-    local base=makeRockPiece(rng,o.width*0.7,o.height*o.baseHeight,0,o.baseColor,6,0.18,nil,0)
+    -- Small, so it frames the crystals rather than filling the middle.
+    local base=makeRockPiece(rng,o.width*0.5,o.height*o.baseHeight,0,o.baseColor,6,0.18,nil,0)
     addMoss(base.facets,rng,o,true)
     for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
   end
   addRubble(item,rng,o,true,o.baseColor)
-  -- Shards radiating from the middle, shortest first, each split along its ridge into two halves
-  -- tilted to their own sides; the tips are the highest points.
+  -- Crystals seen from overhead: an upright one is mostly its tip, a leaning one reaches out from
+  -- the cluster. Each is a prism, two body faces lit from their own sides and a bright cap where the
+  -- point faces the sky, and they are drawn shortest first so the tall ones stand over the rest.
   local count=math.max(1,math.min(o.crystals,7))
-  local shards={}
+  local base=o.baseVisible and o.height*o.baseHeight*0.7 or 0
+  local crystals={}
   for index=1,count do
-    shards[index]={angle=(index-1)/count*tau+range(rng,-0.25,0.25),
-      length=o.height*range(rng,0.35,0.6)*(index==1 and 1.2 or 1),
-      width=o.width/math.max(3,count)*range(rng,0.7,1.0),start=o.width*range(rng,0,0.12)}
+    -- The first crystal stands tallest and straightest in the middle; the others lean out around it.
+    local middle=index==1
+    crystals[index]={
+      angle=(index-1)/count*tau+range(rng,-0.35,0.35),
+      height=o.height*range(rng,0.45,0.85)*(middle and 1.25 or 1),
+      -- Broad enough to read as a prism rather than a spine.
+      width=o.width/math.max(2,count)*range(rng,1.1,1.6)*(middle and 1.15 or 1),
+      -- How far it reaches across the ground: upright crystals hardly at all.
+      reach=middle and range(rng,0,0.12) or range(rng,0.16,0.42),
+      start=middle and 0 or o.width*range(rng,0.03,0.12),
+    }
   end
-  table.sort(shards,function(a,b) return a.length<b.length end)
-  for _,s in ipairs(shards) do
-    local c,sn=math.cos(s.angle),math.sin(s.angle)
+  table.sort(crystals,function(a,b) return a.height<b.height end)
+  for _,crystal in ipairs(crystals) do
+    local c,sn=math.cos(crystal.angle),math.sin(crystal.angle)
     local px,py=-sn,c
-    local bx,by=c*s.start,sn*s.start
-    local tx,ty=c*(s.start+s.length),sn*(s.start+s.length)
-    local mx,my=c*(s.start+s.length*0.55),sn*(s.start+s.length*0.55)
-    local color=shade(o.color,range(rng,-0.1,0.14))
-    local left=Lighting.newFacet({bx,by,mx+px*s.width,my+py*s.width,tx,ty},color,
-      Lighting.unit(px*0.8+c*0.2,py*0.8+sn*0.2,1))
-    left.heights={s.length*0.2,s.length*0.55,s.length}
-    local right=Lighting.newFacet({bx,by,tx,ty,mx-px*s.width,my-py*s.width},color,
-      Lighting.unit(-px*0.8+c*0.2,-py*0.8+sn*0.2,1))
-    right.heights={s.length*0.2,s.length,s.length*0.55}
+    local half=crystal.width*0.5
+    local bx,by=c*crystal.start,sn*crystal.start
+    local length=crystal.height*crystal.reach
+    local tipX,tipY=bx+c*length,by+sn*length
+    local top=base+crystal.height
+    local color=shade(o.color,range(rng,-0.08,0.12))
+    -- The two long faces, each leaning to its own side.
+    -- The cap keeps most of the crystal's width, so an upright one reads as a broad top facet.
+    local capHalf=half*0.72
+    local left=Lighting.newFacet({bx-px*half,by-py*half,bx+px*half,by+py*half,
+      tipX+px*capHalf,tipY+py*capHalf,tipX-px*capHalf,tipY-py*capHalf},shade(color,0.1),
+      Lighting.unit(px*0.75+c*0.25,py*0.75+sn*0.25,1))
+    left.heights={base,base,top*0.82,top*0.82}
     item.static[#item.static+1]=left
+    local right=Lighting.newFacet({bx,by,tipX,tipY,tipX-px*capHalf,tipY-py*capHalf,
+      bx-px*half,by-py*half},shade(color,-0.16),
+      Lighting.unit(-px*0.75+c*0.25,-py*0.75+sn*0.25,1))
+    right.heights={base,top*0.82,top*0.82,base}
     item.static[#item.static+1]=right
+    -- The cap, brightest because it faces the sky, and the highest point of the crystal.
+    local cap=Lighting.newFacet({tipX-px*capHalf,tipY-py*capHalf,tipX+px*capHalf,tipY+py*capHalf,
+      tipX+c*capHalf*1.5,tipY+sn*capHalf*1.5},shade(color,0.3),0,0,1)
+    cap.heights={top,top,top}
+    item.static[#item.static+1]=cap
   end
   local size=recenter(item)
   item.shadowWidth=size*0.35
