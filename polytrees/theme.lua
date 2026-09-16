@@ -136,9 +136,11 @@ function Theme.natureOptions(kind, theme, seed, style)
     options.stemColor = pick(theme.foliage, seed, 97)
   elseif kind == "rock" then
     options.color = pick(theme.stone, seed, 98)
+    options.mossColor = pick(theme.foliage, seed, 104)
   elseif kind == "mineral" then
     options.color = pick(theme.crystals, seed, 99)
     options.baseColor = pick(theme.stone, seed, 100)
+    options.mossColor = pick(theme.foliage, seed, 104)
   end
   return options
 end

@@ -82,7 +82,8 @@ Scatter.biomes = {
     {kind = "tree", species = "acacia", weight = 2, spacing = 150, scale = {0.8, 1}},
     {kind = "tree", species = "baobab", weight = 1, spacing = 130, scale = {0.8, 1}},
     {kind = "cactus", weight = 2, spacing = 55, scale = {0.8, 1.1}},
-    {kind = "rock", weight = 4, spacing = 55, scale = {0.4, 0.9}, clump = {1, 3}},
+    -- Desert stone stays bare.
+    {kind = "rock", weight = 4, spacing = 55, scale = {0.4, 0.9}, clump = {1, 3}, options = {moss = 0}},
     {kind = "bush", weight = 2, spacing = 45, scale = {0.4, 0.6}},
     {kind = "cactus", weight = 1, spacing = 44, scale = {0.8, 1}, options = {style = "prickly"}},
     {kind = "mineral", weight = 1, spacing = 40, scale = {0.4, 0.6}},
@@ -91,7 +92,8 @@ Scatter.biomes = {
       colors = {{0.72, 0.64, 0.34}, {0.66, 0.58, 0.30}}},
   }},
   crystal = {entries = {
-    {kind = "rock", weight = 3, spacing = 64, scale = {0.5, 1}, colors = stones, options = {pieces = 3}},
+    {kind = "rock", weight = 3, spacing = 64, scale = {0.5, 1}, colors = stones,
+      options = {pieces = 3, moss = 0.08}},
     {kind = "groundcover", weight = 2, spacing = 56, colors = stones, understory = true, options = {style = "pebbles"}},
     {kind = "mineral", weight = 4, spacing = 50, scale = {0.5, 0.9}, clump = {1, 3},
       colors = {{0.20, 0.66, 0.78}, {0.55, 0.40, 0.85}, {0.30, 0.72, 0.62}}},

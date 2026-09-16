@@ -108,7 +108,8 @@ local function rockPresets()
       color=stoneColors[(index-1)%#stoneColors+1],pieces=pieces,
       width=56+(index*13)%42,height=30+(index*11)%42,
       palette=index%6==0 and facePalette or false,shadow=index%8~=0,
-      sectors=6+index%7,mergeChance=({0,0.12,0.24,0.42})[(index-1)%4+1]}
+      sectors=6+index%7,mergeChance=({0,0.12,0.24,0.42})[(index-1)%4+1],
+      moss=({0,0.2,0.4,0.6})[(index-1)%4+1],rubble=(index-1)%4}
   end
   return result
 end

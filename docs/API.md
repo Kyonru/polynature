@@ -543,12 +543,18 @@ stems, some stems away from the middle carry a closed bud instead of a bloom.
 | `pieces` | `1` | Layered stones, up to 7 |
 | `sectors` | `7` | Silhouette complexity and how many faces a stone is cut into |
 | `mergeChance` | `0.22` | Higher gives fewer, larger faces |
+| `moss` | `0.25` | How much of the upward-facing stone grows moss, 0 to 1 |
+| `mossColor` | green RGBA | Moss colour; a theme takes it from its foliage |
+| `rubble` | `3` | Small stones scattered at the foot |
 | `edgeColor` | pale gray RGBA | Optional facet-line color |
 | `edgeWidth` | `0` | Facet-line width; zero disables outlines |
 | `shadow` | `true` | Draw the soft ground shadow |
 
 Each stone is a convex outline cut by straight lines into flat faces, each lit as one plane
-leaning outwards from the middle of the stone, so stones read as chiselled with sharp edges.
+leaning outwards from the middle of the stone, so stones read as chiselled with sharp edges. A dark
+skirt where the stone meets the ground settles it into the ground rather than on it, moss grows in
+patches inset from the edges of the faces that look up (from above, on whatever stands highest), and
+rubble lies at the foot. Moss is a herb to the seasons, drying to straw through autumn.
 
 ## Mineral options
 
@@ -564,6 +570,9 @@ Crystals fan out from the middle of the cluster, and small shards break out arou
 | `width`, `height` | `58`, `76` | Cluster proportions |
 | `crystals` | `4` | Crystal points, up to 7 |
 | `style` | `"mixed"` | `mixed`, `pointed`, `prism`, or `diamond` bodies |
+| `moss` | `0` | Moss on the host rock, 0 to 1 |
+| `mossColor` | green RGBA | Moss colour |
+| `rubble` | `2` | Small stones scattered at the foot |
 | `shadow` | `true` | Draw the soft ground shadow independently of the base |
 
 ## Undergrowth

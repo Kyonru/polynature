@@ -27,11 +27,13 @@ local defaults = {
     seed=1, name="Rock", color={0.42,0.44,0.43,1}, width=78, height=42,
     pieces=1, sectors=7, scale=1, mergeChance=0.22, palette=false, shadow=true,
     edgeColor={0.88,0.90,0.89,1}, edgeWidth=0,
+    moss=0.25, mossColor={0.34,0.52,0.24,1}, rubble=3,
   },
   mineral = {
     seed=1, name="Mineral", color={0.20,0.66,0.78,1}, width=58, height=76,
     crystals=4, scale=1, style="mixed", baseVisible=true, baseHeight=0.19,
     shadow=true, baseColor={0.29,0.31,0.31,1},
+    moss=0, mossColor={0.34,0.52,0.24,1}, rubble=2,
   },
   grass = {
     seed=1, name="Grass", color={0.36,0.60,0.20,1}, width=34, height=30, blades=9,
@@ -167,6 +169,9 @@ local function normalize(kind, input)
   if result.berries then
     assert(type(result.berries)=="number" and result.berries>=0,"berries must be zero or greater")
   end
+  if result.rubble then
+    assert(type(result.rubble)=="number" and result.rubble>=0,"rubble must be zero or greater")
+  end
   if result.moss then
     assert(type(result.moss)=="number" and result.moss>=0 and result.moss<=1,"moss must be between 0 and 1")
   end
@@ -199,6 +204,8 @@ end
 -- placed with appendTranslatedFacets, defined below with the flower helpers.
 local makeLobe
 local appendTranslatedFacets
+-- A lit oval, defined below with the undergrowth helpers; rocks use it for the ground they sit in.
+local oval
 -- The light's share of a lobe facet's shade, before its colour noise.
 local lobeLimit={-0.48,0.34}
 
@@ -825,8 +832,86 @@ local function makeRockPiece(rng,width,height,x,color,sectors,mergeChance,palett
   return {facets=facets,edges=edges}
 end
 
+-- Moss on the faces that look up, as a patch inset from the face's own edges, so it reads as growth
+-- rather than paint. It is a herb to the seasons, drying to straw through autumn. From above, moss
+-- gathers on whatever stands highest instead.
+local function addMoss(facets,rng,o,top)
+  if (o.moss or 0)<=0 then return end
+  local last=#facets
+  for index=1,last do
+    local face=facets[index]
+    local up=-(face.ny or 0)
+    if top then
+      up=0
+      local heights=face.heights
+      if heights then
+        local sum=0
+        for _,height in ipairs(heights) do sum=sum+height end
+        up=sum/#heights/math.max(1,o.height)
+      end
+    end
+    if up>(top and 0.45 or 0.25) and rng:random()<o.moss then
+      local points=face.points
+      local cx,cy,corners=0,0,#points/2
+      local highest=math.huge
+      for k=1,#points-1,2 do
+        cx,cy=cx+points[k],cy+points[k+1]
+        highest=math.min(highest,points[k+1])
+      end
+      cx,cy=cx/corners,cy/corners
+      -- Gathered towards the top of the face, where moss would catch, rather than in its middle.
+      local anchorY=top and cy or cy+(highest-cy)*0.45
+      local patch={}
+      for k=1,#points-1,2 do
+        local inset=range(rng,0.3,0.55)
+        patch[#patch+1]=cx+(points[k]-cx)*inset
+        patch[#patch+1]=anchorY+(points[k+1]-anchorY)*inset
+      end
+      local moss=Lighting.newFacet(patch,shade(o.mossColor,range(rng,-0.3,-0.06)),face.nx,face.ny,face.nz,0.04)
+      moss.material=3
+      if face.heights then
+        moss.heights={}
+        for k,height in ipairs(face.heights) do moss.heights[k]=height+0.4 end
+      end
+      -- Appended, so it draws over the face it grows on.
+      facets[#facets+1]=moss
+    end
+  end
+end
+
+-- A shallow dark skirt where stone meets the ground, so it sits in the ground rather than on it.
+local function addGroundBase(item,o,top)
+  if top then
+    -- From above the stone covers its own footing, so the skirt is only a hint around the rim.
+    oval(item.static,shade(o.color,-0.16),0,0,o.width*0.42,o.width*0.39,0,10,0.04,0.5,0.2)
+  else
+    oval(item.static,shade(o.color,-0.32),0,-1.5,o.width*0.5,o.height*0.1,0,10,0.05)
+  end
+end
+
+-- A few small stones at the foot, drawn after the rock so they read as rubble in front of it.
+local function addRubble(item,rng,o,top,color)
+  local count=math.floor((o.rubble or 0)*activeDetail+0.5)
+  if count<=0 then return end
+  local facets={}
+  for _=1,count do
+    local size=o.width*range(rng,0.045,0.09)
+    local stone=shade(color or o.color,range(rng,-0.18,0.02))
+    local piece
+    if top then
+      local angle,distance=range(rng,0,tau),o.width*range(rng,0.45,0.62)
+      piece=makeRockPiece(rng,size*2,size*1.2,math.cos(angle)*distance,stone,5,0.5,nil,math.sin(angle)*distance)
+    else
+      piece=makeRockPiece(rng,size*2,size*1.3,range(rng,-o.width*0.62,o.width*0.62),stone,5,0.5)
+    end
+    for _,triangle in ipairs(piece.facets) do facets[#facets+1]=triangle end
+  end
+  item.rigidGroups[#item.rigidGroups+1]={facets=facets,edges={},edgeColor=o.edgeColor,edgeWidth=0}
+end
+
 local function makeRock(rng,o,item)
   local pieces=math.max(1,math.min(o.pieces,7))
+  addGroundBase(item,o,false)
   local arrangement={
     { 0.00,0.86,1.18}, {-0.30,0.59,0.67}, {0.31,0.56,0.72},
     {-0.49,0.35,0.40}, {0.50,0.34,0.44}, {-0.12,0.32,0.36},
@@ -839,10 +924,12 @@ local function makeRock(rng,o,item)
     local x=o.width*p[1]+range(rng,-2.5,2.5)
     local group=makeRockPiece(rng,width,height,x,
       shade(o.color,range(rng,-0.10,0.12)),o.sectors,o.mergeChance,o.palette)
+    addMoss(group.facets,rng,o,false)
     group.edgeColor=o.edgeColor
     group.edgeWidth=o.edgeWidth
     item.rigidGroups[#item.rigidGroups+1]=group
   end
+  addRubble(item,rng,o,false)
   item.shadowWidth=o.width*0.50
   item.selectY=-o.height*0.40
   item.selectRadius=math.max(o.width,o.height)*0.55
@@ -924,8 +1011,10 @@ local function makeMineral(rng,o,item)
   -- cluster into one grounded silhouette.
   if o.baseVisible and o.baseHeight>0 then
     local base=makeRockPiece(rng,o.width,o.height*o.baseHeight,0,o.baseColor,6,0.18)
+    addMoss(base.facets,rng,o,false)
     for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
   end
+  addRubble(item,rng,o,false,o.baseColor)
   item.shadowWidth=o.width*0.48
   item.selectY=-o.height*0.42
   item.selectRadius=math.max(o.width,o.height)*0.58
@@ -998,6 +1087,7 @@ end
 
 local function makeTopRock(rng,o,item)
   local pieces=math.max(1,math.min(o.pieces,7))
+  addGroundBase(item,o,true)
   for index=1,pieces do
     local angle=index*2.4
     local distance=index==1 and 0 or o.width*range(rng,0.22,0.36)
@@ -1005,10 +1095,12 @@ local function makeTopRock(rng,o,item)
     local height=o.height*(index==1 and 1 or range(rng,0.4,0.7))
     local group=makeRockPiece(rng,size,height,math.cos(angle)*distance,shade(o.color,range(rng,-0.10,0.12)),
       o.sectors,o.mergeChance,o.palette,math.sin(angle)*distance)
+    addMoss(group.facets,rng,o,true)
     group.edgeColor=o.edgeColor
     group.edgeWidth=o.edgeWidth
     item.rigidGroups[#item.rigidGroups+1]=group
   end
+  addRubble(item,rng,o,true)
   item.shadowWidth=o.width*0.5
   item.selectY,item.selectRadius=0,o.width*0.6
 end
@@ -1080,8 +1172,10 @@ end
 local function makeTopMineral(rng,o,item)
   if o.baseVisible and o.baseHeight>0 then
     local base=makeRockPiece(rng,o.width*0.7,o.height*o.baseHeight,0,o.baseColor,6,0.18,nil,0)
+    addMoss(base.facets,rng,o,true)
     for _,triangle in ipairs(base.facets) do item.static[#item.static+1]=triangle end
   end
+  addRubble(item,rng,o,true,o.baseColor)
   -- Shards radiating from the middle, shortest first, each split along its ridge into two halves
   -- tilted to their own sides; the tips are the highest points.
   local count=math.max(1,math.min(o.crystals,7))
@@ -1119,7 +1213,7 @@ local unpack=table.unpack or unpack
 
 -- A lit oval fanned from its middle, each wedge toned by how it faces the light from the upper
 -- left. `rotation` turns it; from above, `middle` and `rim` are its heights.
-local function oval(list,color,cx,cy,rx,ry,rotation,count,strength,middle,rim)
+oval=function(list,color,cx,cy,rx,ry,rotation,count,strength,middle,rim)
   local c,s=math.cos(rotation),math.sin(rotation)
   local points={}
   for index=1,count do
