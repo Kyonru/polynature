@@ -97,10 +97,25 @@ are — they are all inside `fits`.
 `clumpSpread`. Under Bridson it becomes seeding the active list from parent points, which is the same
 idea with fewer retries.
 
-**Done when.** "scatter repeats itself" and "scatter keeps ground clear" stay green, a meadow places
-more assets than today for the same or less time, and the Scenes page shows no bald patches.
+**Tried, and put back.** Twice, and neither was worth keeping.
 
-**Effort.** A day, self-contained, well covered by existing checks.
+Capping each entry at its share of the ground truncates the sowing part way: it spreads outwards
+from where it starts, so a count that runs out leaves everything it had not reached bare. Meadow,
+swamp and crystal scenes came out with holes in them and 24% fewer assets (2,562 against 3,388).
+
+Spending the weight on how far apart an entry stands instead, and sowing until there is nowhere
+left, fills the area and lands on the same total (3,327). But the mix inside each biome moves a
+long way: a forest from above lost more than half of what it had (192 assets down to 86) and a
+swamp nearly half, while a desert nearly doubled, and evenly spaced pines read as a grid rather
+than a wood. It also costs about half as much time again (the checks go from 6.5s to 9.7s), since
+sowing to saturation does more work than throwing a fixed number of darts.
+
+What the scatter has is dart throwing against a spatial hash, which is Mitchell's method, and its
+weights, `understory` rule and clumps are all expressed through *rejection* rather than through a
+radius. Bridson's is one radius per pass, so every one of those has to be re-expressed to keep a
+biome looking like itself, and that is the real work here — not the sampling, which is a page of
+code. Worth returning to only with a way to hold each biome's mix fixed while the distribution
+changes underneath it, and with the per-biome asset counts above as the thing to beat.
 
 ## Phase 4 — Voronoi facets for stone
 
