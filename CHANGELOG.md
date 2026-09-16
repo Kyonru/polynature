@@ -60,3 +60,7 @@
 - A facet built from a hand-shaded colour keeps the colour it was shaded from and carries its tone
   as a bias, so the colour style lights it: lit faces lean warm and shaded ones cool, instead of
   being mixed towards white or black before any light reaches them.
+- A tuft of grass and a cluster of crystals set their parts a golden angle apart instead of dividing
+  a circle between them, so neither reads as spokes and no two clusters repeat. Ferns, bush lobes
+  and the leaves at a flower's foot keep even spacing, having too few parts for the golden angle to
+  fill the circle without leaving a gap.

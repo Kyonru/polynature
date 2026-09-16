@@ -10,6 +10,11 @@ Nature.__index = Nature
 local swaying
 
 local tau = math.pi * 2
+-- The golden angle, which is what leaves and blades actually grow at: set this far apart, they
+-- never line up into spokes and never repeat, however many there are. It fills a circle evenly
+-- only once there are enough of them, so it is used where a plant has a spray of parts, and even
+-- spacing is kept where there are few enough to count, which would otherwise leave a gap.
+local golden = math.pi * (3 - math.sqrt(5))
 
 local defaults = {
   bush = {
@@ -1204,7 +1209,7 @@ local function makeTopMineral(rng,o,item)
     local spread=style=="prism" and 1.45 or 1
     crystals[index]={
       style=style,
-      angle=turn+(index-1)/count*tau+range(rng,-0.3,0.3),
+      angle=turn+(index-1)*golden+range(rng,-0.12,0.12),
       height=o.height*range(rng,0.5,0.9)*(middle and 1.3 or 1),
       -- Its section across. Counted against a cluster of at least three, so that a cluster of one
       -- is a crystal with shards around it rather than one broad slab.
@@ -1445,7 +1450,7 @@ local function makeTopGrass(rng,o,item)
   local count=scaled(o.blades,3)
   local blades={}
   for index=1,count do
-    blades[index]={angle=(index-1)/count*tau+range(rng,-0.3,0.3),length=math.max(o.width,o.height)*0.6*range(rng,0.5,1),
+    blades[index]={angle=(index-1)*golden+range(rng,-0.12,0.12),length=math.max(o.width,o.height)*0.6*range(rng,0.5,1),
       height=o.height*range(rng,0.55,1)}
   end
   table.sort(blades,function(a,b) return a.height<b.height end)
