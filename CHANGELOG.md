@@ -22,11 +22,23 @@
 - **Time of day and occlusion.** `renderer:setTimeOfDay` moves the light and grades the scene from
   sunrise to night, over any theme, with `getSkyColor` for a matching background;
   `renderer:setOcclusion` darkens assets towards their base.
-- **Batching.** `scatter({batch = true})` or `PolyTrees.batchScene` merges a scene into chunked
-  meshes whose plants still sway on the GPU: a top-view forest of 5,000 assets draws in 4.5 ms and
-  140 calls instead of 37 ms and 10,000. `batch = "static"` keeps plants interactive.
+- **Batching by instancing.** `scatter({batch = true})` or `PolyTrees.batchScene` draws one mesh per
+  different asset, once for every copy, with that copy's place, size and wind phase per instance: a
+  top-view forest of 5,000 assets draws in 6 ms and 600 calls instead of 37 ms and 10,000, from
+  9.7 MB of meshes rather than the 135 MB a copy of every asset's triangles would take. Plants keep
+  their wind, a tree's clump by clump; `batch = "static"` keeps plants reacting to pushers.
 - **Sprite sheets.** `PolyTrees.newSheet` renders assets, or wind frames of them, into an image
   with frame rectangles and origins, and saves it as PNG and JSON.
+- **Better shapes.** The ten crown shapes now differ (flat umbrella, tall column, bottom-heavy pear,
+  weeping droop, windswept leaning downwind, spiky star) and each seats its crown at its own height,
+  so trunks and limbs show. Bushes rest on a dark inner mass reaching the ground, take a style
+  (mound, spreading, upright) and berries. Flower stems curve, leaves are slender and arching, and
+  puffs are dandelion seed heads.
+- **Layered sway.** Each crown clump sways on its own phase over the crown's bend, as a bush's lobes
+  do, drawn alone or instanced in a batch.
+- **Weathered stone.** Rocks and minerals settle into the ground with a dark skirt, grow moss in
+  patches on the faces that look up, and scatter rubble at their foot (`moss`, `mossColor`,
+  `rubble`); moss dries to straw through autumn.
 - **Rendering styles** (since 0.2.0): GPU lighting from any direction, rich, classic and toon colour
   styles, facet-outline surfaces, custom GLSL styles, post effects (outline, oil paint, custom),
   themes with colour grading, cast shadows and a detail level.
@@ -38,5 +50,6 @@
 
 ### Changed
 
-- Assets are drawn from meshes lit on the GPU; meshes take 72 bytes a vertex.
+- Assets are drawn from meshes lit on the GPU: 72 bytes a vertex, and 84 for trees and scene
+  batches, which carry the wind each clump and copy sways by.
 - Renderer shadow modes are `none`, `soft` and `cast`; `drawScene` defaults to `none`.
