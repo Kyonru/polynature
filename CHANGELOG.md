@@ -95,4 +95,7 @@
   `TREES_STYLE` set them for captures as the other settings do.
 - Selecting an asset in the gallery opens a panel of the settings its kind is built from, stepped a
   row at a time, so a mineral's crystals or a bush's lobes can be tried by eye rather than edited in
-  a preset and run again. The cards give up the room it takes rather than sitting under it.
+  a preset and run again. The cards give up the room it takes rather than sitting under it. A card
+  can be put back as its preset had it, and written out as the call that would build exactly what is
+  on screen — onto the clipboard and into a `.lua` file beside the sprite sheets — so that what was
+  found by eye can be used as it stands.

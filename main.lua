@@ -308,7 +308,9 @@ local panelRects = {}
 local tweaks = {}
 -- Declared here and written further down, beside the drawing it belongs with: the mouse handler
 -- comes before that in the file and would otherwise be reaching for a name that is not yet in scope.
-local stepField
+local stepField, resetCard, exportSelected
+-- What each card was actually built from, kept so that one can be written out exactly as it stands.
+local builtOptions = {}
 local function enumField(key, label, values) return {key = key, label = label, values = values} end
 local function numberField(key, label, low, high, step)
   return {key = key, label = label, low = low, high = high, step = step or 1}
@@ -432,7 +434,7 @@ local function screenshotName()
 end
 
 local function rebuildTrees()
-  trees, scenes = {}, {}
+  trees, scenes, builtOptions = {}, {}, {}
   if pages[currentPage].scenes then
     pageTriangles, pageAssets = 0, 0
     for index, biome in ipairs(PolyTrees.biomes) do
@@ -506,6 +508,7 @@ local function rebuildTrees()
       end
       -- Whatever the settings panel has changed about this card stands in front of all of it.
       for key, value in pairs((tweaks[currentPage] or {})[index] or {}) do options[key] = value end
+      builtOptions[index] = options
       local constructors = {
         bush=PolyTrees.newBush, flower=PolyTrees.newFlower,
         rock=PolyTrees.newRock, mineral=PolyTrees.newMineral,
@@ -858,7 +861,13 @@ function love.mousepressed(x, y, button)
   -- back rather than setting off a burst underneath it.
   for _, rect in ipairs(panelRects) do
     if inside(rect, x, y) then
-      if button == 1 or button == 2 then stepField(rect.field, button == 1 and 1 or -1) end
+      if rect.reset then
+        resetCard()
+      elseif rect.export then
+        exportSelected()
+      elseif button == 1 or button == 2 then
+        stepField(rect.field, button == 1 and 1 or -1)
+      end
       return
     end
   end
@@ -1154,6 +1163,62 @@ stepField = function(field, direction)
   rebuildTrees()
 end
 
+local constructorNames = {
+  bush = "newBush", flower = "newFlower", rock = "newRock", mineral = "newMineral",
+  grass = "newGrass", fern = "newFern", mushroom = "newMushroom", log = "newLog",
+  cactus = "newCactus", groundcover = "newGroundCover",
+}
+
+-- A value as Lua would have it written: whole numbers stay whole, colours keep to one line.
+local function luaValue(value)
+  if type(value) == "string" then return string.format("%q", value) end
+  if type(value) == "boolean" then return tostring(value) end
+  if type(value) == "number" then
+    if math.abs(value - math.floor(value + 0.5)) < 1e-9 then return string.format("%d", value) end
+    return (string.format("%.3f", value):gsub("0+$", ""):gsub("%.$", ""))
+  end
+  if type(value) == "table" then
+    local parts = {}
+    for _, item in ipairs(value) do parts[#parts + 1] = luaValue(item) end
+    return "{" .. table.concat(parts, ", ") .. "}"
+  end
+  return tostring(value)
+end
+
+resetCard = function()
+  if not selected or not tweaks[currentPage] then return end
+  tweaks[currentPage][selected] = nil
+  rebuildTrees()
+end
+
+-- The selected card written out as the call that would build it, onto the clipboard and into a file
+-- beside the sprite sheets, so that what was found by eye can be used as it stands. A theme is left
+-- out, being a thing of the gallery's rather than of the asset's.
+exportSelected = function()
+  local options, kind = builtOptions[selected], selectedKind()
+  local name = constructorNames[kind or ""]
+  if not options or not name then
+    notice, noticeTime = "That asset cannot be written out yet", 4
+    return
+  end
+  local keys = {}
+  for key, value in pairs(options) do
+    local emptyTable = type(value) == "table" and #value == 0
+    if key ~= "name" and key ~= "theme" and not emptyTable then keys[#keys + 1] = key end
+  end
+  table.sort(keys)
+  local lines = {"PolyTrees." .. name .. "({"}
+  for _, key in ipairs(keys) do
+    lines[#lines + 1] = string.format("  %s = %s,", key, luaValue(options[key]))
+  end
+  lines[#lines + 1] = "})"
+  local text = table.concat(lines, "\n")
+  if love.system and love.system.setClipboardText then love.system.setClipboardText(text) end
+  local file = "polytrees-" .. (kind or "asset") .. "-" .. string.format("%02d", selected) .. ".lua"
+  love.filesystem.write(file, text .. "\n")
+  notice, noticeTime = "Copied, and saved " .. file .. " to " .. love.filesystem.getSaveDirectory(), 6
+end
+
 -- The selected card's own settings, down the right, one to a row and stepped like the toolbar.
 local function drawPanel(width, height)
   panelRects = {}
@@ -1198,6 +1263,22 @@ local function drawPanel(width, height)
     if value == nil then value = preset[field.key] end
     love.graphics.printf(fieldText(field, value), rect.x, rect.y + 5, rect.width - 10, "right")
     rowY = rowY + 30
+  end
+  -- What can be done with the card as a whole, under the settings it is made of.
+  local actions = {}
+  if next(chosen) then actions[#actions + 1] = {label = "Reset this card", reset = true} end
+  actions[#actions + 1] = {label = "Copy as Lua", export = true}
+  rowY = rowY + 10
+  for _, action in ipairs(actions) do
+    local rect = {x = x + 10, y = rowY, width = panelWidth - 20, height = 28,
+      reset = action.reset, export = action.export}
+    panelRects[#panelRects + 1] = rect
+    love.graphics.setColor(accent[1], accent[2], accent[3], 0.09)
+    love.graphics.rectangle("fill", rect.x, rect.y, rect.width, rect.height, 6, 6)
+    love.graphics.setFont(labelFont)
+    love.graphics.setColor(accent)
+    love.graphics.printf(action.label, rect.x, rect.y + 5, rect.width, "center")
+    rowY = rowY + 32
   end
   love.graphics.setFont(tinyFont)
   love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)

@@ -105,8 +105,11 @@ right-click to step back.
 - Click an item: select it, and a panel on the right shows its seed, its triangle count and the
   settings its kind is built from — a mineral's crystals, moss, rubble and host rock, a bush's lobes
   and berries, a rock's stones and merge, and so on. Click a row to step it, right-click to step
-  back; changed rows are marked, and what you change is kept per card while the gallery runs. Click
-  the item again to deselect. A tree is built from its species, so its settings are not offered here
+  back; changed rows are marked, and what you change is kept per card while the gallery runs. Under
+  the rows, `Reset this card` puts it back as the preset had it, and `Copy as Lua` writes the call
+  that would build exactly what you are looking at, onto the clipboard and into a `.lua` file in the
+  save directory. Click the item again to deselect. A tree is built from its species, so its
+  settings are not offered here
 - Hover over plants to push them aside; right-click the gallery to set off a burst
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
 - `W`: toggle animated canopy wind
