@@ -300,6 +300,61 @@ local function chosenStyle(kind)
   if styleIndex > 1 then return styles[math.min(styleIndex, #styles + 1) - 1] end
   return nil
 end
+-- The settings a selected asset offers: what shapes it, rather than what colours it, since stepping
+-- through values is a poor way to choose a colour. Changes are kept per page and per card, so
+-- stepping away to another page and back finds them as they were left.
+local panelWidth = 252
+local panelRects = {}
+local tweaks = {}
+-- Declared here and written further down, beside the drawing it belongs with: the mouse handler
+-- comes before that in the file and would otherwise be reaching for a name that is not yet in scope.
+local stepField
+local function enumField(key, label, values) return {key = key, label = label, values = values} end
+local function numberField(key, label, low, high, step)
+  return {key = key, label = label, low = low, high = high, step = step or 1}
+end
+local function boolField(key, label) return {key = key, label = label, values = {false, true}} end
+local fields = {
+  bush = {enumField("style", "Style", styleLists.bush), numberField("lobes", "Lobes", 1, 7),
+    numberField("berries", "Berries", 0, 12, 3), numberField("sectors", "Sectors", 5, 12),
+    numberField("width", "Width", 40, 100, 10), numberField("height", "Height", 20, 60, 10)},
+  flower = {enumField("style", "Style", styleLists.flower), numberField("flowers", "Blooms", 1, 5),
+    numberField("petals", "Petals", 4, 12), numberField("leaves", "Leaves", 0, 6),
+    numberField("spread", "Spread", 20, 60, 8)},
+  rock = {numberField("pieces", "Stones", 1, 7), numberField("sectors", "Sectors", 5, 12),
+    numberField("mergeChance", "Merge", 0, 0.6, 0.15), numberField("moss", "Moss", 0, 1, 0.25),
+    numberField("rubble", "Rubble", 0, 8, 2)},
+  mineral = {enumField("style", "Style", styleLists.mineral), numberField("crystals", "Crystals", 1, 7),
+    numberField("moss", "Moss", 0, 1, 0.25), numberField("rubble", "Rubble", 0, 6, 2),
+    boolField("baseVisible", "Host rock"), numberField("baseHeight", "Host height", 0.05, 0.35, 0.05)},
+  grass = {numberField("blades", "Blades", 3, 18, 3), numberField("width", "Width", 20, 60, 10),
+    numberField("height", "Height", 16, 52, 8)},
+  fern = {numberField("fronds", "Fronds", 3, 12), numberField("width", "Width", 40, 90, 10)},
+  mushroom = {enumField("style", "Style", styleLists.mushroom), numberField("caps", "Caps", 1, 5),
+    boolField("spots", "Spots")},
+  log = {enumField("style", "Style", styleLists.log), numberField("moss", "Moss", 0, 1, 0.25),
+    numberField("width", "Length", 50, 130, 20)},
+  cactus = {enumField("style", "Style", styleLists.cactus), numberField("arms", "Arms", 0, 4),
+    boolField("bloom", "Bloom")},
+  groundcover = {enumField("style", "Style", styleLists.groundcover),
+    numberField("count", "Spots", 4, 24, 4)},
+}
+local function selectedKind()
+  local preset = selected and (pages[currentPage].presets or {})[selected]
+  return preset and (preset.kind or "tree") or nil
+end
+local function panelFields()
+  return fields[selectedKind() or ""]
+end
+local function panelShown()
+  return selected ~= nil and not pages[currentPage].scenes
+end
+local function tweaksFor(index)
+  tweaks[currentPage] = tweaks[currentPage] or {}
+  tweaks[currentPage][index] = tweaks[currentPage][index] or {}
+  return tweaks[currentPage][index]
+end
+
 local function pageParts()
   for _, preset in ipairs(pages[currentPage].presets or {}) do
     if (preset.kind or "tree") ~= "tree" then return true end
@@ -449,6 +504,8 @@ local function rebuildTrees()
         -- A card is named after its style, so the name follows it rather than contradicting it.
         options.name = style:gsub("^%l", string.upper) .. " " .. index
       end
+      -- Whatever the settings panel has changed about this card stands in front of all of it.
+      for key, value in pairs((tweaks[currentPage] or {})[index] or {}) do options[key] = value end
       local constructors = {
         bush=PolyTrees.newBush, flower=PolyTrees.newFlower,
         rock=PolyTrees.newRock, mineral=PolyTrees.newMineral,
@@ -740,11 +797,13 @@ end
 
 local function calculateLayout(width, height)
   local marginX = math.max(28, width * 0.035)
+  -- The cards give up the room the settings panel takes, rather than sitting under it.
+  local room = width - (panelShown() and panelWidth + 16 or 0)
   local top = layoutHeader(width) + 8
   local bottom = 44
   local columns = 6
   local rows = math.max(4, math.ceil(#trees / columns))
-  local cellWidth = (width - marginX * 2) / columns
+  local cellWidth = (room - marginX * 2) / columns
   local cellHeight = (height - top - bottom) / rows
   layout = {}
   for index = 1, #trees do
@@ -792,6 +851,14 @@ function love.mousepressed(x, y, button)
     local rect = headerRects.controls[index]
     if inside(rect, x, y) then
       if button == 1 or button == 2 then controls[index].step(button == 1 and 1 or -1) end
+      return
+    end
+  end
+  -- The settings panel takes its clicks before anything else, so a right-click on a row steps it
+  -- back rather than setting off a burst underneath it.
+  for _, rect in ipairs(panelRects) do
+    if inside(rect, x, y) then
+      if button == 1 or button == 2 then stepField(rect.field, button == 1 and 1 or -1) end
       return
     end
   end
@@ -1056,6 +1123,87 @@ local function drawCards()
   end
 end
 
+local function fieldText(field, value)
+  if value == nil then return "As set" end
+  if type(value) == "boolean" then return value and "Yes" or "No" end
+  if field.values then return titleCase(tostring(value)) end
+  if field.step < 1 then return string.format("%.2f", value) end
+  return string.format("%g", value)
+end
+
+-- Steps one setting of the selected card and builds the page again. A value it has not been given
+-- starts from whatever the preset asked for, so stepping begins where the eye already is.
+stepField = function(field, direction)
+  local chosen = tweaksFor(selected)
+  local preset = (pages[currentPage].presets or {})[selected] or {}
+  local current = chosen[field.key]
+  if current == nil then current = preset[field.key] end
+  if field.values then
+    local at = 0
+    for index, value in ipairs(field.values) do
+      if value == current then at = index end
+    end
+    chosen[field.key] = field.values[(at - 1 + direction) % #field.values + 1]
+  else
+    local value = (current or field.low) + field.step * direction
+    if value > field.high + 1e-9 then value = field.low end
+    if value < field.low - 1e-9 then value = field.high end
+    local rounded = math.floor(value + 0.5)
+    chosen[field.key] = math.abs(value - rounded) < 1e-9 and rounded or value
+  end
+  rebuildTrees()
+end
+
+-- The selected card's own settings, down the right, one to a row and stepped like the toolbar.
+local function drawPanel(width, height)
+  panelRects = {}
+  if not panelShown() then return end
+  local asset, list = trees[selected], panelFields()
+  local x, y = width - panelWidth - 24, headerRects.bottom + 8
+  local bottom = height - 56
+  love.graphics.setColor(1, 1, 1, 0.93)
+  love.graphics.rectangle("fill", x, y, panelWidth, bottom - y, 10, 10)
+  love.graphics.setColor(ink[1], ink[2], ink[3], 0.10)
+  love.graphics.rectangle("line", x, y, panelWidth, bottom - y, 10, 10)
+  love.graphics.setFont(labelFont)
+  love.graphics.setColor(ink)
+  love.graphics.print(asset and asset.name or "", x + 16, y + 14)
+  love.graphics.setFont(tinyFont)
+  love.graphics.setColor(muted)
+  love.graphics.print(string.format("seed %d  ·  %s triangles", asset and asset.seed or 0,
+    withThousands(triangleCounts[selected] or 0)), x + 16, y + 36)
+  local rowY = y + 62
+  if not list then
+    love.graphics.setFont(smallFont)
+    love.graphics.setColor(muted)
+    love.graphics.printf("A tree is built from its species, so its settings are not offered here.",
+      x + 16, rowY, panelWidth - 32)
+    return
+  end
+  local chosen = (tweaks[currentPage] or {})[selected] or {}
+  local preset = (pages[currentPage].presets or {})[selected] or {}
+  for _, field in ipairs(list) do
+    local rect = {x = x + 10, y = rowY, width = panelWidth - 20, height = 28, field = field}
+    panelRects[#panelRects + 1] = rect
+    if chosen[field.key] ~= nil then
+      love.graphics.setColor(accent[1], accent[2], accent[3], 0.10)
+      love.graphics.rectangle("fill", rect.x, rect.y, rect.width, rect.height, 6, 6)
+    end
+    love.graphics.setFont(tinyFont)
+    love.graphics.setColor(muted)
+    love.graphics.print(field.label:upper(), rect.x + 8, rect.y + 9)
+    love.graphics.setFont(labelFont)
+    love.graphics.setColor(chosen[field.key] ~= nil and accent or ink)
+    local value = chosen[field.key]
+    if value == nil then value = preset[field.key] end
+    love.graphics.printf(fieldText(field, value), rect.x, rect.y + 5, rect.width - 10, "right")
+    rowY = rowY + 30
+  end
+  love.graphics.setFont(tinyFont)
+  love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)
+  love.graphics.print("click a row to step it, right-click to step back", x + 12, bottom - 26)
+end
+
 local function drawInterface(width, height)
   drawHeader(width)
   love.graphics.setFont(labelFont)
@@ -1080,6 +1228,7 @@ local function drawInterface(width, height)
       love.graphics.printf(string.format("%02d  %s", index, tree.name), box.left, labelY, box.width, "center")
     end
   end
+  drawPanel(width, height)
   love.graphics.setFont(smallFont)
   love.graphics.setColor(muted[1], muted[2], muted[3], 0.8)
   if notice and noticeTime > 0 then

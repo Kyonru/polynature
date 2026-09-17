@@ -93,3 +93,6 @@
   theme, the detail and the seed could be changed and everything else was fixed in its presets. Both
   keep out of the toolbar on pages they have nothing to say about, and `TREES_PARTS` and
   `TREES_STYLE` set them for captures as the other settings do.
+- Selecting an asset in the gallery opens a panel of the settings its kind is built from, stepped a
+  row at a time, so a mineral's crystals or a bush's lobes can be tried by eye rather than edited in
+  a preset and run again. The cards give up the room it takes rather than sitting under it.

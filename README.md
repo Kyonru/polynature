@@ -102,7 +102,11 @@ right-click to step back.
 - `1`–`9` or the page tabs (Overview, Trees, Species, Bushes, Flowers, Rocks, Minerals,
   Undergrowth, Growth, Scenes, Seeds): jump directly to a page
 - `Space` or `R`: generate another deterministic set
-- Click an item: select it and show its seed and triangle count; click it again to deselect
+- Click an item: select it, and a panel on the right shows its seed, its triangle count and the
+  settings its kind is built from — a mineral's crystals, moss, rubble and host rock, a bush's lobes
+  and berries, a rock's stones and merge, and so on. Click a row to step it, right-click to step
+  back; changed rows are marked, and what you change is kept per card while the gallery runs. Click
+  the item again to deselect. A tree is built from its species, so its settings are not offered here
 - Hover over plants to push them aside; right-click the gallery to set off a burst
 - `P`: switch between vector and 3x nearest-neighbor pixel rendering
 - `W`: toggle animated canopy wind
