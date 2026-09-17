@@ -76,6 +76,22 @@ local styleNames = {
   groundcover={"clover","moss","pebbles","leaves"},
 }
 
+-- What `parts` scales: the counts of the things an asset is made of, kind by kind. The first list
+-- always keeps at least one, the second may fall to none at all. Facet counts (`sectors`, `rings`)
+-- are not here, since how finely a shape is cut is what `detail` is for, and neither is anything
+-- that decides what an asset is rather than how much of it there is, such as a daisy's petals.
+local partCounts = {
+  bush = {{"lobes"}, {"berries"}},
+  flower = {{"flowers"}, {"leaves"}},
+  rock = {{"pieces"}, {"rubble"}},
+  mineral = {{"crystals"}, {"rubble"}},
+  grass = {{"blades"}, {}},
+  fern = {{"fronds"}, {}},
+  mushroom = {{"caps"}, {}},
+  cactus = {{}, {"arms"}},
+  groundcover = {{"count"}, {}},
+}
+
 local function mix(a,b,t) return a+(b-a)*t end
 -- A shaded colour remembers the colour and tone it came from, so a facet made from it can be
 -- relit (see lighting.lua).
@@ -128,10 +144,29 @@ local function normalize(kind, input)
     end
   end
   for key,value in pairs(input) do
-    assert(base[key]~=nil or key=="detail" or key=="theme" or key=="view", "unknown "..kind.." option: "..tostring(key))
+    assert(base[key]~=nil or key=="detail" or key=="theme" or key=="view" or key=="parts",
+      "unknown "..kind.." option: "..tostring(key))
     result[key]=value
   end
   result.detail=Detail.resolve(input.detail)
+  -- `parts` says how much an asset is made of, so one number stands in for whichever counts the
+  -- kind happens to have: a bush's lobes, a cluster's crystals, a tuft's blades. A count asked for
+  -- by name is left exactly as it was asked for, so `parts` only ever moves what was left to it.
+  result.parts=result.parts or 1
+  assert(type(result.parts)=="number" and result.parts>0,"parts must be above 0")
+  local counts=result.parts~=1 and partCounts[kind]
+  if counts then
+    for _,key in ipairs(counts[1]) do
+      if input[key]==nil and type(result[key])=="number" then
+        result[key]=math.max(1,math.floor(result[key]*result.parts+0.5))
+      end
+    end
+    for _,key in ipairs(counts[2]) do
+      if input[key]==nil and type(result[key])=="number" then
+        result[key]=math.max(0,math.floor(result[key]*result.parts+0.5))
+      end
+    end
+  end
   -- A stump is short and round, so it has its own size unless one is given.
   if kind=="log" and result.style=="stump" then
     if input.width==nil then result.width=40 end

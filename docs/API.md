@@ -496,6 +496,36 @@ Pixel canvas creation is intentionally left to the host application because it
 usually applies to an entire scene or layer. The gallery's `main.lua` shows a
 3x nearest-neighbor implementation.
 
+## How much an asset is made of
+
+`parts` scales the counts of the things an asset is built from, so one number stands in for whichever
+counts a kind happens to have.
+
+| Kind | What `parts` scales |
+| --- | --- |
+| Bush | `lobes`, `berries` |
+| Flower | `flowers`, `leaves` |
+| Rock | `pieces`, `rubble` |
+| Mineral | `crystals`, `rubble` |
+| Grass | `blades` |
+| Fern | `fronds` |
+| Mushroom | `caps` |
+| Cactus | `arms` |
+| Ground cover | `count` |
+
+`parts = 0.5` halves them, `2` doubles them, and the default of `1` changes nothing. A count given by
+name is left exactly as it was asked for, so `parts` moves only what you left to it:
+`newMineral({crystals = 5, parts = 0.5})` keeps its five crystals and thins the rubble at their foot.
+Counts an asset cannot do without keep at least one; `berries`, `rubble`, `arms` and `leaves` may
+fall to none. Several counts have a ceiling of their own as well — a bush's `lobes`, a rock's
+`pieces` and a cluster's `crystals` all stop at seven — and `parts` adds nothing to a count that has
+already reached it: a cluster of four crystals is a cluster of seven at `parts = 2` and no more than
+seven however much higher it goes.
+
+It does not touch `sectors` or `rings`, which say how finely a shape is cut rather than how much of
+it there is — that is what `detail` is for. Trees are not included: their `branches` decide what a
+species is rather than how much of it there is.
+
 ## Bush options
 
 | Option | Default | Meaning |

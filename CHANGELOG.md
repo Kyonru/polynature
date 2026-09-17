@@ -86,3 +86,6 @@
   grow on, so a patch has lobes and inlets instead of being its face again at a smaller size, and
   the moss reads as one growth across a stone rather than as a mark on each face. It also holds its
   shape far better as the detail changes than the old patch did.
+- `parts` scales how much an asset is made of with one number — a bush's lobes, a cluster's
+  crystals, a tuft's blades, the rubble at a stone's foot — so a kind's counts need not be named one
+  by one. A count given by name is left as it was asked for, and `parts` moves only the rest.

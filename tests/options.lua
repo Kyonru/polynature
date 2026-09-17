@@ -45,4 +45,42 @@ return function(Tests)
     end
     return string.format("%d mossy vertices when asked for, none when not", grown)
   end)
+
+  -- `parts` stands in for whichever counts a kind has, and must never overrule a count asked for by
+  -- name. Facets are the plainest measure of how much an asset is made of.
+  Tests.case("parts scales what an asset holds", function()
+    local function facets(asset)
+      local count = #(asset.static or {})
+      for _, list in ipairs({asset.rigidGroups or {}, asset.flexible or {}, asset.animated or {}}) do
+        for _, group in ipairs(list) do count = count + #(group.facets or {}) end
+      end
+      return count
+    end
+    local kinds = {
+      {"bush", PolyTrees.newBush}, {"flower", PolyTrees.newFlower}, {"rock", PolyTrees.newRock},
+      {"mineral", PolyTrees.newMineral}, {"grass", PolyTrees.newGrass}, {"fern", PolyTrees.newFern},
+      {"ground cover", PolyTrees.newGroundCover},
+    }
+    local widest = 0
+    for _, case in ipairs(kinds) do
+      local name, make = case[1], case[2]
+      local few = facets(make({seed = 3, parts = 0.5, shadow = false}))
+      local many = facets(make({seed = 3, parts = 2, shadow = false}))
+      assert(many > few, string.format("%s holds %d facets at parts 2 and %d at 0.5", name, many, few))
+      widest = math.max(widest, many / math.max(1, few))
+    end
+    -- A count given by name is left alone. Name every count a kind has and there is nothing left
+    -- for `parts` to move, so the asset comes out exactly as it would have without it. Name only
+    -- some, as a caller usually does, and the rest still answer to `parts`: a cluster asked for
+    -- five crystals keeps five, while the rubble around its foot thins out.
+    local named = facets(PolyTrees.newMineral({seed = 3, crystals = 5, rubble = 2, shadow = false}))
+    local pressed = facets(PolyTrees.newMineral({seed = 3, crystals = 5, rubble = 2, parts = 0.25,
+      shadow = false}))
+    assert(named == pressed,
+      string.format("named counts gave %d facets alone and %d beside parts = 0.25", named, pressed))
+    local loose = facets(PolyTrees.newMineral({seed = 3, crystals = 5, parts = 0.25, shadow = false}))
+    assert(loose < named, "rubble left unnamed did not thin out with parts")
+    assert(not pcall(PolyTrees.newRock, {parts = 0}), "parts = 0 was accepted")
+    return string.format("up to %.1fx as much between parts 0.5 and 2", widest)
+  end)
 end
