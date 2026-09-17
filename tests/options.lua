@@ -81,6 +81,11 @@ return function(Tests)
     local loose = facets(PolyTrees.newMineral({seed = 3, crystals = 5, parts = 0.25, shadow = false}))
     assert(loose < named, "rubble left unnamed did not thin out with parts")
     assert(not pcall(PolyTrees.newRock, {parts = 0}), "parts = 0 was accepted")
+    -- A kind it does not apply to takes it and does nothing with it, so a scene may set `parts` on
+    -- everything it builds without knowing which kinds answer to it. A scattered scene passes an
+    -- entry's options to trees and to plants alike, so refusing it here broke the whole scene.
+    assert(pcall(PolyTrees.new, {species = "oak", seed = 2, parts = 0.5, shadow = false}),
+      "a tree refused parts")
     return string.format("up to %.1fx as much between parts 0.5 and 2", widest)
   end)
 end

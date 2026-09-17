@@ -30,6 +30,10 @@ local optional = {
   species = true,
   detail = true,
   theme = true,
+  -- Taken and left alone: a tree's branches are what make a species that species, rather than a
+  -- measure of how much of it there is. It is accepted so that a scene can set `parts` on
+  -- everything it builds without having to know which kinds answer to it.
+  parts = true,
   -- Branched crowns
   branchDepth = true,
   branchSpread = true,

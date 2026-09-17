@@ -523,8 +523,9 @@ already reached it: a cluster of four crystals is a cluster of seven at `parts =
 seven however much higher it goes.
 
 It does not touch `sectors` or `rings`, which say how finely a shape is cut rather than how much of
-it there is — that is what `detail` is for. Trees are not included: their `branches` decide what a
-species is rather than how much of it there is.
+it there is — that is what `detail` is for. A tree takes `parts` and does nothing with it: its
+`branches` decide what a species is rather than how much of it there is. It is accepted so that a
+scene can set `parts` on everything it builds without having to know which kinds answer to it.
 
 ## Bush options
 
