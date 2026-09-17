@@ -342,7 +342,7 @@ end
 | `mask` | none | `function(x, y)` returning false where nothing may grow |
 | `variants` | `12` | How many different assets each entry builds before reusing them; `false` for all different |
 | `batch` | `false` | `true` merges assets into shared meshes (see below); `"static"` leaves plants and trees out |
-| `batchChunk` | `512` | Size of the chunks a batched scene is split into, in scene units |
+| `batchChunk` | the scene's own size | Size of the chunks a batched scene is split into, in scene units; smaller culls more finely and draws more groups |
 
 The result is `{entries = {{asset =, x =, y =, scale =, kind =, name =, phase =}, ...}, view =, biome =}`,
 in drawing order. Reused assets share one mesh, so a meadow of hundreds of flowers builds a dozen;
@@ -372,10 +372,17 @@ as before. What batching changes:
   copies of one asset draw together, so assets that overlap inside a chunk, or across its border, may
   swap order. In practice that shifts well under a percent of a scene's pixels.
 - A batch is built from the entries as they were: call `batchScene` again after adding or removing any.
+- Batching pays from a few hundred assets upwards. A 300 asset scene draws about as fast either way,
+  since it holds barely fewer groups than it has assets; a 5,000 asset one draws in a fifth of the
+  time. `batch = true` is always honoured, whatever the size.
 
-`batchScene` options: `mode` (`"all"` or `"static"`), `chunk` (2048), which sets how finely the scene
-culls, and `size`, the most copies in one group (10000). Chunks are wide because each one draws once
-per different asset it holds, and a scene holds far more copies than different assets.
+`batchScene` options: `mode` (`"all"` or `"static"`), `chunk`, which sets how finely the scene culls,
+and `size`, the most copies in one group (10000). `chunk` defaults to the whole scene (2048 for a
+scene that does not know its own size), which draws in the fewest groups; pass a smaller one when
+drawing a small view out of a large scene, so that culling has something to throw away. Chunks are
+wide because each one draws once for every different asset it holds, and a scene holds far more
+copies than different assets: splitting a 3,000 unit scene in two across doubles the groups and
+costs about a quarter of the frame.
 
 Built-in biomes, in `PolyTrees.biomes`: `forest`, `meadow`, `taiga`, `swamp`, `desert` (with the
 desert theme) and `crystal`. Register your own:

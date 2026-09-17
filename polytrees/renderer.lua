@@ -333,6 +333,8 @@ end
 -- the wind's timing, so the same asset drawn in several places does not sway in step.
 function Renderer:draw(object, x, groundY, options)
   options = options or {}
+  -- An asset sends the wind for itself, so whatever the batches left standing is no longer there.
+  self.batchStamp = nil
   local material = self:getMaterial()
   if material then
     Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
@@ -359,26 +361,51 @@ end
 -- Draws one batch of a batched scene (see polytrees/batch.lua): the asset's own mesh, once for every
 -- copy of it, with each copy's place, size and wind phase attached per instance. In the shadow pass
 -- when `shadowPass`.
+-- What every batch of a scene sends alike: the wind, the view and the ground. A scene of five
+-- thousand assets draws a few hundred groups, and sending these for each of them costs more than
+-- the drawing does, so they are sent once and left until something changes them. `elapsed` is in
+-- the stamp, so a new frame sends them again, and anything drawn that is not a batch clears it.
+local function batchUniforms(self, material, view, shadowPass)
+  local top = view == "top" and 1 or 0
+  local strength = self.windEnabled and self.windStrength or 0
+  local grid = self.windEnabled and self.pixelMode and self.pixelGrid or 0
+  -- Batched trees sway clump by clump too, from the phase each clump carries.
+  local clump = self.windEnabled and 0.45 or 0
+  local stamp = self.batchStamp
+  if stamp and stamp.material == material and stamp.top == top and stamp.elapsed == self.elapsed
+      and stamp.strength == strength and stamp.grid == grid and stamp.clump == clump
+      and stamp.direction == self.windDirection and stamp.directionY == self.windDirectionY then
+    return
+  end
+  local send = Materials.send
+  send(material, "windMode", 0)
+  send(material, "topView", top)
+  send(material, "groundOffset", 0)
+  send(material, "grid", grid)
+  send(material, "elapsed", self.elapsed)
+  send(material, "strength", strength)
+  send(material, "direction", self.windDirection)
+  send(material, "directionY", self.windDirectionY)
+  send(material, "phase", 0)
+  send(material, "clumpSway", clump)
+  self.batchStamp = {material = material, top = top, elapsed = self.elapsed, strength = strength,
+    grid = grid, clump = clump, direction = self.windDirection, directionY = self.windDirectionY}
+end
+
 local function drawBatch(self, batch, shadowPass)
   local material = self:getMaterial()
   if not material or not batch.mesh or not batch.instances then return end
   Materials.useLighting(material, self, self.lightStamp, self.lightX, self.lightY, self.lightZ, self.styleValues)
+  batchUniforms(self, material, batch.view, shadowPass)
   local send = Materials.send
-  send(material, "windMode", 0)
+  -- These are put back after every draw, so anything drawn next does not inherit them, which is
+  -- why they cannot be left standing with the rest.
   send(material, "batched", 1)
-  send(material, "topView", batch.view == "top" and 1 or 0)
-  send(material, "groundOffset", 0)
-  send(material, "grid", self.windEnabled and self.pixelMode and self.pixelGrid or 0)
-  send(material, "elapsed", self.elapsed)
-  send(material, "strength", self.windEnabled and self.windStrength or 0)
-  send(material, "direction", self.windDirection)
-  send(material, "directionY", self.windDirectionY)
-  send(material, "phase", 0)
-  -- Batched trees sway clump by clump too, from the phase each clump carries.
-  send(material, "clumpSway", self.windEnabled and 0.45 or 0)
   send(material, "instanced", 1)
   if shadowPass then sendShadowUniforms(self, material) end
   local mesh = batch.mesh.mesh
+  -- The rows differ from group to group while the asset's mesh is shared between them, so these
+  -- are attached for each draw rather than once when the group was built.
   mesh:attachAttribute("InstanceOffset", batch.instances, "perinstance")
   mesh:attachAttribute("InstanceScale", batch.instances, "perinstance")
   mesh:attachAttribute("InstancePhase", batch.instances, "perinstance")

@@ -38,15 +38,21 @@ local function assetMesh(asset)
 end
 
 -- Builds scene.drawList, which renderer:drawScene draws instead of the entries. Options: `mode`,
--- "all" (the default) or "static"; `chunk`, the chunk size in scene units (2048), which sets how
--- finely a scene culls; `size`, the most copies in one group (10000). Build again after changing the
+-- "all" (the default) or "static"; `chunk`, the chunk size in scene units (the whole scene, or 2048
+-- if it has no size), which sets how finely a scene culls; `size`, the most copies in one group
+-- (10000). A smaller chunk culls more finely and draws more groups. Build again after changing the
 -- entries. Chunks are wide because each one draws once per different asset it holds, and a scene
 -- holds far more copies than different assets.
 function Batch.build(scene, options)
   options = options or {}
   local mode = options.mode or "all"
   assert(mode == "all" or mode == "static", "polytrees: batch mode must be all or static")
-  local chunk, size = options.chunk or 2048, options.size or 10000
+  -- Each chunk draws once for every different asset it holds, so a chunk that buys no culling
+  -- costs draw calls for nothing: splitting a 3,000 unit scene in two across doubled the groups
+  -- (272 against 152) and a quarter of the frame. The default is one chunk over a scene that knows
+  -- its own size, and a caller drawing a small view out of a large scene passes a smaller `chunk`.
+  local span = math.max(scene.width or 0, scene.height or 0)
+  local chunk, size = options.chunk or math.max(2048, span), options.size or 10000
   assert(type(chunk) == "number" and chunk > 0, "polytrees: batch chunk must be above 0")
   local entries = scene.entries or scene
   local first = entries[1]

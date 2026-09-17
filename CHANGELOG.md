@@ -53,6 +53,9 @@
 - Assets are drawn from meshes lit on the GPU: 72 bytes a vertex, and 84 for trees and scene
   batches, which carry the wind each clump and copy sways by.
 - Renderer shadow modes are `none`, `soft` and `cast`; `drawScene` defaults to `none`.
+- A batched scene is one chunk across by default instead of 2048 units, and the uniforms every batch
+  of a scene shares are sent once a frame rather than once a group. Together those take a top-view
+  forest of 5,000 assets from 6.4 ms in 596 draw calls to 4.7 ms in 316.
 - `moss = false` grows no moss on logs, rocks and minerals, the same as `moss = 0`, instead of
   raising an error.
 - Moss from above grows on the faces that stand high against their own stone, rather than against
