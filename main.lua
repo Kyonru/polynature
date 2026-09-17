@@ -379,6 +379,8 @@ end
 local postChains = {
   {label = "NONE"}, {label = "OUTLINE", "outline"}, {label = "PAINT", "paint"},
   {label = "PAINT+OUTLINE", "paint", "outline"},
+  {label = "DITHER", "dither"}, {label = "DITHER+OUTLINE", "dither", "outline"},
+  {label = "POSTERIZE", "posterize"},
 }
 local postIndex = 1
 -- Seasons N steps through, the last cycling through the year; TREES_SEASON picks one by name and
@@ -422,8 +424,11 @@ local post
 local sceneCanvas
 local captureQueued = false
 local captureFrames = 0
+-- TREES_PIXEL draws in pixels, and may say how coarsely: TREES_PIXEL=4 draws at a quarter of the
+-- size and scales it back up.
+local pixelScales = {2, 3, 4, 6}
 local pixelMode = os.getenv("TREES_PIXEL") ~= nil
-local pixelScale = 3
+local pixelScale = tonumber(os.getenv("TREES_PIXEL") or "") or 3
 local pixelCanvas
 local renderer
 
@@ -630,8 +635,24 @@ local surfaces = {"plain", "facets"}
 local controls = {
   {key = "f", label = "View", value = function() return topView and "Top" or "Side" end,
     step = function() topView = not topView; rebuildTrees() end},
-  {key = "p", label = "Render", value = function() return pixelMode and "Pixel" or "Vector" end,
-    step = function() pixelMode = not pixelMode; renderer:setPixelMode(pixelMode) end},
+  -- One button for both, since how coarse the pixels are is only a question once there are pixels:
+  -- vector, then each pixel size in turn, and round again.
+  {key = "p", label = "Render", value = function()
+    return pixelMode and string.format("Pixel %d×", pixelScale) or "Vector"
+  end, step = function(direction)
+    local at = 0
+    if pixelMode then
+      at = 1
+      for index, scale in ipairs(pixelScales) do
+        if scale == pixelScale then at = index end
+      end
+    end
+    local wanted = (at + direction) % (#pixelScales + 1)
+    pixelMode = wanted > 0
+    if pixelMode then pixelScale = pixelScales[wanted] end
+    renderer:setPixelMode(pixelMode)
+    renderer:setPixelGrid(pixelScale)
+  end},
   {key = "w", label = "Wind", hint = "W [ ]", value = function()
     return renderer.windEnabled and string.format("%.1f", renderer.windStrength) or "Off"
   end, step = function() renderer:toggleWind() end},
@@ -1335,6 +1356,9 @@ function love.draw()
   local width, height = love.graphics.getDimensions()
   calculateLayout(width, height)
   drawCards()
+  -- A dither cell finer than a pixel of the drawing is swallowed by it, so the pattern is kept as
+  -- coarse as whatever is being drawn. Chains without dithering are left alone by setValue.
+  if post then post:setValue("ditherScale", pixelMode and pixelScale or 2) end
   if pixelMode then
     ensurePixelCanvas(width, height)
     -- Transparent, so the cards show through and a post effect can find the assets' silhouettes.

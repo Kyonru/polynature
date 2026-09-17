@@ -56,7 +56,9 @@ timing, so one asset drawn in several places does not sway in step. Highlighting
 the gallery outlines it with the `outline` post effect, drawing just that asset into a canvas.
 
 `renderer:update(dt)` advances wind time. The renderer also exposes `setWindEnabled`, `toggleWind`,
-`setWindStrength`, `setWindDirection`, `setLight`, `getLight`, `setPixelMode`, `setColorStyle`,
+`setWindStrength`, `setWindDirection`, `setLight`, `getLight`, `setPixelMode`, `setPixelGrid`
+(how coarse the wind's steps are in pixel mode: give it the same number the drawing is scaled down
+by), `setColorStyle`,
 `getColorStyle`, `setSurface`, `getSurface`, `setStyleValue`, `getStyleValue`, `setGrade`,
 `setLightColors`, `setTheme`, `getWindDirection`, `beginShadows`, `drawShadow`, `endShadows`,
 `drawScene`, `setSeason`, `getSeason`, `setSnow`, `getSnow`, `setTimeOfDay`, `getTimeOfDay`,
@@ -154,8 +156,12 @@ effect names or `{name, {value = ...}}` entries, and `post:apply(canvas, x, y, s
 draws the result into the current target. Draw the assets into a canvas cleared to transparent so
 effects can find their silhouettes. Built in: `"outline"`, a line around every solid silhouette
 (`outlineColor`, `outlineWidth` in texels; pixels under half coverage, such as soft shadows, are
-ignored), and `"paint"`, an oil-paint Kuwahara filter (`paintRadius` 1 to 4 texels, `paintGrain`)
-that keeps every pixel's coverage, so silhouettes stay put. `post:setValue(name, value)` changes a
+ignored), `"paint"`, an oil-paint Kuwahara filter (`paintRadius` 1 to 4 texels, `paintGrain`)
+that keeps every pixel's coverage, so silhouettes stay put, `"dither"`, colour cut to
+`ditherLevels` steps with a four by four ordered pattern deciding which way each pixel rounds
+(`ditherScale`, how many screen pixels one cell of the pattern covers), and `"posterize"`, the same
+cut without the pattern (`posterizeLevels`). Both take colour out of its coverage before cutting it
+and put it back after, so a soft edge is banded by its colour rather than by its transparency. `post:setValue(name, value)` changes a
 value on every effect that has it. `PolyTrees.registerPost(name, {body =, declarations =,
 values =})` adds an effect: the body of `vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)`
 with `texelSize` available and premultiplied colours.

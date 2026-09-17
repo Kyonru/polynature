@@ -116,6 +116,14 @@ function Renderer:setPixelMode(enabled)
   self.pixelMode = not not enabled
 end
 
+-- How coarse the wind's steps are in pixel mode, in scene units: give it the same number the
+-- drawing is scaled down by, so a swaying leaf lands on the pixels it is drawn with rather than
+-- crawling between them.
+function Renderer:setPixelGrid(size)
+  assert(type(size) == "number" and size > 0, "polytrees: pixel grid must be above 0")
+  self.pixelGrid = size
+end
+
 function Renderer:setWindEnabled(enabled)
   self.windEnabled = not not enabled and self:getMaterial() ~= nil
 end

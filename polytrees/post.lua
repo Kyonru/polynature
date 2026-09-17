@@ -77,6 +77,40 @@ Post.effects = {
 ]],
     values = {paintRadius = 3, paintGrain = 0.05},
   },
+  -- Ordered dithering: colour cut to `ditherLevels` steps, with a four by four pattern deciding
+  -- which way each pixel rounds, so what would be a band of one colour becomes a weave of two.
+  -- `ditherScale` is how many screen pixels one cell of that pattern covers, so the weave can be
+  -- kept coarse enough to see when the image is not already pixellated.
+  dither = {
+    declarations = "uniform float ditherLevels;\nuniform float ditherScale;\n"
+      .. "float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }",
+    body = [[
+    // Colour is taken out of its coverage before it is cut and put back after, so a soft edge is
+    // dithered by its colour rather than by how transparent it happens to be.
+    vec4 here = Texel(tex, uv);
+    float cover = max(here.a, 0.0001);
+    vec3 straight = here.rgb / cover;
+    vec2 cell = screen / max(ditherScale, 1.0);
+    float threshold = bayer2(0.5 * cell) * 0.25 + bayer2(cell);
+    float steps = max(ditherLevels, 2.0) - 1.0;
+    vec3 stepped = floor(straight * steps + threshold) / steps;
+    return vec4(clamp(stepped, 0.0, 1.0) * here.a, here.a);
+]],
+    values = {ditherLevels = 4, ditherScale = 2},
+  },
+  -- The same cut without the pattern: flat bands of colour, `posterizeLevels` of them.
+  posterize = {
+    declarations = "uniform float posterizeLevels;",
+    body = [[
+    vec4 here = Texel(tex, uv);
+    float cover = max(here.a, 0.0001);
+    vec3 straight = here.rgb / cover;
+    float steps = max(posterizeLevels, 2.0) - 1.0;
+    vec3 stepped = floor(straight * steps + 0.5) / steps;
+    return vec4(clamp(stepped, 0.0, 1.0) * here.a, here.a);
+]],
+    values = {posterizeLevels = 5},
+  },
 }
 
 local shaders = {}

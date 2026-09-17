@@ -24,8 +24,8 @@ with soft shadows and plant wind animation—without image assets or dependencie
   darkens assets towards their base
 - Seeded scenes from biomes (forest, meadow, taiga, swamp, desert, crystal, or your own), with
   spacing, clumps, paths to keep clear, and one call to draw them with culling
-- Post effects for a canvas of assets (silhouette outlines, oil paint, custom) and themes with
-  live colour grading
+- Post effects for a canvas of assets (silhouette outlines, oil paint, ordered dithering,
+  posterising, custom) and themes with live colour grading
 - Ten tree-canopy silhouettes and three multi-crown arrangements, filled with large
   Delaunay facets shaded as planes lit from the upper left
 - Classic and forked trunks with triangulated, gap-free joints
@@ -111,7 +111,8 @@ right-click to step back.
   save directory. Click the item again to deselect. A tree is built from its species, so its
   settings are not offered here
 - Hover over plants to push them aside; right-click the gallery to set off a burst
-- `P`: switch between vector and 3x nearest-neighbor pixel rendering
+- `P`: step through vector rendering and the pixel sizes (2×, 3×, 4× and 6×), each drawn small and
+  scaled back up with nearest-neighbour filtering; the wind's steps follow whichever size is chosen
 - `W`: toggle animated canopy wind
 - `[` / `]`: adjust wind strength
 - `V`: cycle the subject of the Seeds page, which shows one species or preset across 30 seeds
@@ -123,7 +124,8 @@ right-click to step back.
   prism, diamond and mixed for minerals — where a page shows one kind that has styles. Both of these
   stay out of the toolbar on pages they have nothing to say about
 - `O`: switch the surface between plain and facet outlines
-- `B`: cycle post effects: none, outline, paint, paint and outline
+- `B`: cycle post effects: none, outline, paint, paint and outline, dither, dither and outline,
+  posterize
 - `G`: cycle themes: none, spring, autumn, night, desert
 - `H`: cycle shadows: none (the default), soft ground shadows, cast shadows
 - `F`: switch between side view and top view

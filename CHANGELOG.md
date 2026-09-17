@@ -99,3 +99,10 @@
   can be put back as its preset had it, and written out as the call that would build exactly what is
   on screen — onto the clipboard and into a `.lua` file beside the sprite sheets — so that what was
   found by eye can be used as it stands.
+- Two more post effects: `dither`, which cuts colour to a few steps and lets a four by four pattern
+  decide which way each pixel rounds, so what would be a band becomes a weave, and `posterize`,
+  which makes the same cut without the pattern. Both work in either render mode, as the outline and
+  paint effects already did.
+- Pixel rendering can be coarse or fine: the gallery's render setting steps through vector and pixel
+  at 2×, 3×, 4× and 6×, `TREES_PIXEL=4` says which to start at, and `renderer:setPixelGrid` sets how
+  coarse the wind's steps are so a swaying leaf lands on the pixels it is drawn with.
