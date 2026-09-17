@@ -56,6 +56,10 @@
 - A batched scene is one chunk across by default instead of 2048 units, and the uniforms every batch
   of a scene shares are sent once a frame rather than once a group. Together those take a top-view
   forest of 5,000 assets from 6.4 ms in 596 draw calls to 4.7 ms in 316.
+- A bush lobe sets its inner points along rays within its outline instead of throwing them at the
+  rectangle around it and testing each one, and a stone of three faces or fewer skips a relaxation
+  that has nothing to settle. A bush builds in 0.58 ms where it took 1.20, a stone in 0.35 against
+  0.40, and both look as they did.
 - `moss = false` grows no moss on logs, rocks and minerals, the same as `moss = 0`, instead of
   raising an error.
 - Moss from above grows on the faces that stand high against their own stone, rather than against

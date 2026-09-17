@@ -665,20 +665,24 @@ makeLobe=function(rng,width,height,sectors,color,top)
   for index,p in ipairs(boundary) do points[index]={x=p.x,y=p.y} end
   local wanted=scaled(math.max(3,math.floor(sectors*0.7)),0)
   local spacing=math.min(width,height)*0.3/math.sqrt(activeDetail)
-  for _=1,160 do
+  -- Points inside the lobe, each set along a ray to a corner of the outline rather than thrown at
+  -- the rectangle around it and tested. The outline is a radius for every angle, so a point drawn
+  -- this way is inside it already: nothing is tested and no throw is wasted, where before most of a
+  -- hundred and sixty throws landed outside the lobe or on top of something already placed.
+  for _=1,wanted*4 do
     if #points>=count+wanted then break end
-    local candidate={x=range(rng,-width*0.42,width*0.42),y=range(rng,-height*0.42,height*0.28)}
-    if pointInPolygon(candidate,boundary) then
-      local clear=true
-      for index,p in ipairs(points) do
-        local limit=index<=count and spacing*0.55 or spacing
-        if (p.x-candidate.x)^2+(p.y-candidate.y)^2<limit*limit then
-          clear=false
-          break
-        end
+    local edge=boundary[rng:random(1,count)]
+    local reach=math.sqrt(rng:random())*0.82
+    local candidate={x=edge.x*reach,y=edge.y*reach}
+    local clear=true
+    for index,p in ipairs(points) do
+      local limit=index<=count and spacing*0.55 or spacing
+      if (p.x-candidate.x)^2+(p.y-candidate.y)^2<limit*limit then
+        clear=false
+        break
       end
-      if clear then points[#points+1]=candidate end
     end
+    if clear then points[#points+1]=candidate end
   end
   -- Heights for a dome peaking up and to the left of centre; the rim stays low.
   local heights={}
@@ -840,8 +844,9 @@ local function relaxedCells(polygon,seeds,minimum)
     end
   end
   -- Two rounds settle the seeds as far as the eye can tell, and every round costs another pass of
-  -- every seed against every other.
-  for _=1,2 do
+  -- every seed against every other. A stone of two or three faces has nothing worth settling, and
+  -- rubble, pebbles and the small stones of a pile are all that size, so they go without.
+  for _=1,(#seeds>3 and 2 or 0) do
     build()
     for index,cell in ipairs(cells) do
       if #cell>=3 then seeds[index].x,seeds[index].y=polygonCentroid(cell) end
