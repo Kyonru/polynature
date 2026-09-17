@@ -262,6 +262,62 @@ local selectOnStart = tonumber(os.getenv("TREES_SELECT") or "")
 -- TREES_DETAIL starts at another detail, for captures; T cycles it.
 if os.getenv("TREES_DETAIL") then PolyTrees.setDetail(tonumber(os.getenv("TREES_DETAIL"))) end
 local detailSteps = {0.25, 0.5, 1, 1.5, 2}
+-- What an asset is made of, as against how it is drawn. `parts` reaches every kind the nature
+-- builders make, and a style can only be set where a page shows one kind that has styles; on other
+-- pages these two stay out of the toolbar. The lists are the kit's own, kept here so the gallery
+-- can name them.
+local partsSteps = {0.5, 0.75, 1, 1.5, 2}
+local partsIndex = 3
+local styleLists = {
+  bush = {"mound", "spreading", "upright"},
+  flower = {"daisy", "star", "lotus", "tulip", "spike", "puff", "mixed"},
+  mineral = {"mixed", "pointed", "prism", "diamond"},
+  mushroom = {"round", "flat", "cone"},
+  log = {"log", "stump"},
+  cactus = {"saguaro", "barrel", "prickly"},
+  groundcover = {"clover", "moss", "pebbles", "leaves"},
+}
+local styleIndex = 1
+-- TREES_PARTS and TREES_STYLE set these from outside for captures, as the other settings have.
+local wantedParts = tonumber(os.getenv("TREES_PARTS") or "")
+if wantedParts then
+  for index, amount in ipairs(partsSteps) do
+    if math.abs(amount - wantedParts) < 1e-6 then partsIndex = index end
+  end
+end
+local wantedStyle = os.getenv("TREES_STYLE")
+-- The style a page's assets are built with: whichever was asked for from outside while it still
+-- stands, then whatever the toolbar is set to, and nothing at all when it is left as the preset had
+-- it. A style named for one kind means nothing to another, so it is looked up in the kind's own.
+local function chosenStyle(kind)
+  local styles = styleLists[kind]
+  if not styles then return nil end
+  if wantedStyle then
+    for _, name in ipairs(styles) do
+      if name == wantedStyle then return name end
+    end
+  end
+  if styleIndex > 1 then return styles[math.min(styleIndex, #styles + 1) - 1] end
+  return nil
+end
+local function pageParts()
+  for _, preset in ipairs(pages[currentPage].presets or {}) do
+    if (preset.kind or "tree") ~= "tree" then return true end
+  end
+  return false
+end
+-- The one kind a page's style control would speak for, or nothing where a page mixes kinds or
+-- shows one without styles.
+local function pageStyleKind()
+  local found
+  for _, preset in ipairs(pages[currentPage].presets or {}) do
+    local kind = preset.kind or "tree"
+    if not styleLists[kind] then return nil end
+    if found and found ~= kind then return nil end
+    found = kind
+  end
+  return found
+end
 -- Post effect chains B cycles through; TREES_POST picks one by its label, for captures.
 local postChains = {
   {label = "NONE"}, {label = "OUTLINE", "outline"}, {label = "PAINT", "paint"},
@@ -385,6 +441,14 @@ local function rebuildTrees()
       options.scale = preset.fixedScale or kind == "flower"
         and (1.10 + (index % 3) * 0.035)
         or (0.92 + (index % 3) * 0.04)
+      -- The toolbar's own settings stand in front of whatever the preset asked for.
+      if partsSteps[partsIndex] ~= 1 then options.parts = partsSteps[partsIndex] end
+      local style = chosenStyle(kind)
+      if style then
+        options.style = style
+        -- A card is named after its style, so the name follows it rather than contradicting it.
+        options.name = style:gsub("^%l", string.upper) .. " " .. index
+      end
       local constructors = {
         bush=PolyTrees.newBush, flower=PolyTrees.newFlower,
         rock=PolyTrees.newRock, mineral=PolyTrees.newMineral,
@@ -585,6 +649,23 @@ local controls = {
     snowIndex = stepIndex(snowIndex, #snowSteps, direction)
     renderer:setSnow(snowSteps[snowIndex])
   end},
+  {key = "j", label = "Parts", when = pageParts, value = function()
+    return partsSteps[partsIndex] == 1 and "As set" or string.format("%g×", partsSteps[partsIndex])
+  end, step = function(direction)
+    partsIndex = stepIndex(partsIndex, #partsSteps, direction)
+    rebuildTrees()
+  end},
+  {key = "l", label = "Style", when = function() return pageStyleKind() ~= nil end, value = function()
+    local style = chosenStyle(pageStyleKind())
+    return style and titleCase(style) or "As set"
+  end, step = function(direction)
+    local styles = styleLists[pageStyleKind() or ""]
+    if not styles then return end
+    -- Turning it by hand takes over from whatever was asked for from outside.
+    wantedStyle = nil
+    styleIndex = stepIndex(math.min(styleIndex, #styles + 1), #styles + 1, direction)
+    rebuildTrees()
+  end},
   {key = "e", label = "Export sheet", action = true, step = function()
     if #trees == 0 then
       notice, noticeTime = "This page has no assets to export", 4
@@ -605,13 +686,21 @@ local controls = {
 -- Places the toolbar buttons and page tabs, wrapping them onto more rows in a narrow window, and
 -- returns where the header ends.
 local headerRects = {controls = {}, bottom = 0}
+-- A control that has nothing to do with the page it is on is left out of the toolbar altogether.
+local function shown(control)
+  return not control.when or control.when()
+end
+
 local function layoutHeader(width)
   local left, right = 34, width - 34
+  -- Laid out afresh each time: a control left out of this page must not keep the place it held on
+  -- the last one, or the rectangle it left behind would go on taking clicks.
+  headerRects.controls = {}
   -- Actions sit on the title row, from the right; settings fill the toolbar below.
   local actionsRight = right
   for index = #controls, 1, -1 do
     local control = controls[index]
-    if control.action then
+    if control.action and shown(control) then
       local hint = control.hint or control.key:upper()
       local buttonWidth = labelFont:getWidth(control.label) + tinyFont:getWidth(hint) + 38
       actionsRight = actionsRight - buttonWidth
@@ -621,13 +710,16 @@ local function layoutHeader(width)
   end
   local x, y = left, 64
   for index, control in ipairs(controls) do
-    if not control.action and not control.hidden then
+    if not control.action and not control.hidden and shown(control) then
       local hint = control.hint or control.key:upper()
-      local buttonWidth = math.max(74, tinyFont:getWidth(control.label:upper()) + tinyFont:getWidth(hint) + 32,
-        labelFont:getWidth(control.value()) + 22)
+      -- Room enough that a label and its key do not touch, and close enough that a page showing
+      -- every setting it has still keeps the toolbar to one row. The space between buttons pays for
+      -- it, being the easier of the two to give up.
+      local buttonWidth = math.max(68, tinyFont:getWidth(control.label:upper()) + tinyFont:getWidth(hint) + 30,
+        labelFont:getWidth(control.value()) + 20)
       if x + buttonWidth > right and x > left then x, y = left, y + 44 end
       headerRects.controls[index] = {x = x, y = y, width = buttonWidth, height = 38, hint = hint}
-      x = x + buttonWidth + 5
+      x = x + buttonWidth + 3
     end
   end
   x, y = left, y + 38 + 14
@@ -723,8 +815,10 @@ end
 function love.keypressed(key)
   if key == "escape" then love.event.quit() return end
   for _, control in ipairs(controls) do
-    if key == control.key then control.step(1) return end
-    if key == control.back then control.step(-1) return end
+    if shown(control) then
+      if key == control.key then control.step(1) return end
+      if key == control.back then control.step(-1) return end
+    end
   end
   if key=="left" or key=="a" then
     setPage(currentPage-1)

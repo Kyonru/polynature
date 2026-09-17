@@ -110,6 +110,11 @@ right-click to step back.
 - `V`: cycle the subject of the Seeds page, which shows one species or preset across 30 seeds
 - `C`: switch between rich (warm light, cool shade) and classic colour
 - `T`: cycle the detail (0.25 to 2) and see the page's triangle count in the header
+- `J`: cycle how much the page's assets are made of (`parts`, from half to double), on any page
+  building something it reaches
+- `L`: cycle the style of the kind a page shows — mound, spreading and upright for bushes; pointed,
+  prism, diamond and mixed for minerals — where a page shows one kind that has styles. Both of these
+  stay out of the toolbar on pages they have nothing to say about
 - `O`: switch the surface between plain and facet outlines
 - `B`: cycle post effects: none, outline, paint, paint and outline
 - `G`: cycle themes: none, spring, autumn, night, desert

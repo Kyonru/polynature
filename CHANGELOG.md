@@ -89,3 +89,7 @@
 - `parts` scales how much an asset is made of with one number — a bush's lobes, a cluster's
   crystals, a tuft's blades, the rubble at a stone's foot — so a kind's counts need not be named one
   by one. A count given by name is left as it was asked for, and `parts` moves only the rest.
+- The gallery can set `parts` and `style` for the assets on a page, where before only the view, the
+  theme, the detail and the seed could be changed and everything else was fixed in its presets. Both
+  keep out of the toolbar on pages they have nothing to say about, and `TREES_PARTS` and
+  `TREES_STYLE` set them for captures as the other settings do.
