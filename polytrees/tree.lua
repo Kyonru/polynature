@@ -328,6 +328,14 @@ local function makeCanopy(rng, style, baseColor, seed)
       end
     end
   end
+  if style.top then
+    -- The Scene3D adapter closes the underside along this same seeded rim.
+    triangles.rim = outline
+    triangles.bottom = (style.topBase or 0) - (style.topThickness or height) * 0.26
+    for index, vertex in ipairs(outline) do
+      vertex.h = (style.topBase or 0) + heights[index] * (style.topThickness or height)
+    end
+  end
   return triangles
 end
 
@@ -835,7 +843,7 @@ local function makeTopBranched(rng, tree, options)
       wood[#wood + 1] = right
     end
   end
-  return clumps, wood
+  return clumps, wood, segments
 end
 
 function Tree.new(options)
@@ -877,7 +885,7 @@ function Tree.new(options)
     -- Seen from above, crowns are placed on the ground plane around the trunk's base.
     self.lean, self.canopyY = 0, 0
     if branched then
-      self.canopies, self.wood = makeTopBranched(rng, self, options)
+      self.canopies, self.wood, self.segments = makeTopBranched(rng, self, options)
     else
       self.canopies = makeTopCanopies(rng, self, options)
       self.wood = makeTopTrunk(self)

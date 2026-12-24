@@ -1208,11 +1208,27 @@ local function setHeights(facets,from,height)
   end
 end
 
+-- Vertical pieces hidden in the 2D projection. Keep their generated positions
+-- so a 3D mesh can use the exact same layout without replaying the RNG.
+local function support(item, color, x, y, low, high, radius, taper, endX, endY)
+  item.supports = item.supports or {}
+  item.supports[#item.supports + 1] = {
+    color = color,
+    segment = {x, y, low, endX or x, endY or y, high, radius, radius * taper},
+  }
+end
+
 -- Moves the static facets so their footprint is centred on the asset's position, which from above
 -- is the middle of the asset rather than a root on one side.
 local function recenter(item)
   local left,top,right,bottom=Meshes.bounds({{item.static}})
   local cx,cy=(left+right)/2,(top+bottom)/2
+  if item.supports then
+    for _, piece in ipairs(item.supports) do
+      local s = piece.segment
+      s[1], s[2], s[4], s[5] = s[1] - cx, s[2] - cy, s[4] - cx, s[5] - cy
+    end
+  end
   for _,triangle in ipairs(item.static) do
     local p=triangle.points
     for k=1,#p-1,2 do p[k],p[k+1]=p[k]-cx,p[k+1]-cy end
@@ -1242,6 +1258,7 @@ local function makeTopBush(rng,o,item)
   for _,lobe in ipairs(lobes) do
     local facets=makeLobe(rng,lobe.size,lobe.size,o.sectors,shade(o.color,range(rng,-0.06,0.06)),
       {base=lobe.base,thickness=lobe.thickness})
+    support(item, o.color, lobe.x, lobe.y, 0, lobe.base + lobe.thickness * 0.32, lobe.size * 0.25, 1.5)
     appendTranslatedFacets(item.static,facets,lobe.x,lobe.y)
   end
   -- Berries on the highest lobes, drawn last, at their tops.
@@ -1341,7 +1358,9 @@ local function makeTopFlower(rng,o,item)
     local style=o.style=="mixed" and styles[rng:random(1,#styles)] or o.style
     local from=#item.static+1
     appendTranslatedFacets(item.static,topBlooms[style](rng,o,size),x,y)
-    setHeights(item.static,from,o.height*range(rng,0.68,1.0))
+    local height = o.height * range(rng, 0.68, 1.0)
+    setHeights(item.static, from, height)
+    support(item, o.stemColor, x, y, 0, height, o.stemWidth, 0.65)
     for facetIndex=from,#item.static do item.static[facetIndex].material=4 end
   end
   local size=recenter(item)
@@ -1692,6 +1711,8 @@ local function makeTopFern(rng,o,item)
       local along,across=length*t,length*bend*t*t
       return c*along-s*across,s*along+c*across,o.height*math.min(1,3.2*t*(1-t)+0.15)
     end
+    local rootX, rootY, rootHeight = at(0.08)
+    support(item, o.color, 0, 0, 0, rootHeight, o.width * 0.012, 0.65, rootX, rootY)
     for k=1,leaflets do
       local t0,t1=0.08+(k-1)/leaflets*0.92,0.08+k/leaflets*0.92
       local x0,y0,h0=at(t0)
@@ -1787,6 +1808,7 @@ local function makeTopMushroom(rng,o,item)
     local w=o.width*cap.size
     local capH=capHeight(o.style,w)
     local base=o.height*cap.size-capH
+    support(item, o.stemColor, cap.x, cap.y, 0, base + capH * 0.6, w * 0.14, 0.75)
     appendTranslatedFacets(item.static,makeLobe(rng,w,w,8,o.color,{base=base,thickness=capH}),cap.x,cap.y)
     -- A pale crown where the cap is highest, so it reads as a cap rather than a stone.
     oval(item.static,shade(o.color,0.28),cap.x-w*0.06,cap.y-w*0.06,w*0.2,w*0.2,0,6,0.08,base+capH+0.5,base+capH+0.5)
@@ -1892,6 +1914,7 @@ local function makeTopLog(rng,o,item)
   local from=#item.static+1
   if o.style=="stump" then
     local w,h=o.width,o.height
+    support(item, o.color, 0, 0, 0, h, w * 0.55, 0.91)
     for index=1,4 do
       local a=index/4*tau+range(rng,-0.4,0.4)
       local c,s=math.cos(a),math.sin(a)
@@ -1908,6 +1931,8 @@ local function makeTopLog(rng,o,item)
     -- Which way it lies, drawn before anything whose count depends on the detail, so the log points
     -- the same way however finely it is built.
     local angle=range(rng,-0.6,0.6)
+    local dx, dy = math.cos(angle) * length * 0.5, math.sin(angle) * length * 0.5
+    support(item, o.color, -dx, -dy, r, r, r, 1, dx, dy)
     local segments=scaled(5,2)
     local left,right=-length*0.5,length*0.5
     for i=0,segments-1 do
@@ -2013,6 +2038,7 @@ end
 local function makeTopCactus(rng,o,item)
   local tw,h=o.width,o.height
   if o.style=="barrel" then
+    support(item, o.color, 0, 0, 0, h * 0.4, tw * 0.8, 1.1)
     ribbedDisc(item.static,o.color,0,0,tw,h*0.45,scaled(9,5))
     if o.bloom then
       for k=1,4 do
@@ -2034,6 +2060,7 @@ local function makeTopCactus(rng,o,item)
     end
     table.sort(pads,function(p,q) return p.top<q.top end)
     for _,pad in ipairs(pads) do
+      support(item, o.color, pad.x, pad.y, 0, pad.top * 0.9, tw * 0.28 * pad.size, 1.1)
       oval(item.static,o.color,pad.x,pad.y,tw*0.85*roundness*pad.size,tw*0.26*pad.size,pad.rot,scaled(8,6),0.16,
         pad.top,pad.top*0.85)
       if o.bloom and rng:random()<0.5 then
@@ -2057,8 +2084,12 @@ local function makeTopCactus(rng,o,item)
           c*tw*0.3+px*half,s*tw*0.3+py*half)
         item.static[#item.static].heights={armY+w*0.5,armY+w*0.5,armY,armY}
       end
-      ribbedDisc(item.static,o.color,c*reach,s*reach,w*0.5,h*range(rng,0.6,0.82),scaled(6,4))
+      local tip = h * range(rng, 0.6, 0.82)
+      support(item, o.color, 0, 0, armY, armY, w * 0.5, 1, c * reach, s * reach)
+      support(item, o.color, c * reach, s * reach, armY - w * 0.4, tip * 0.9, w * 0.5, 1)
+      ribbedDisc(item.static,o.color,c*reach,s*reach,w*0.5,tip,scaled(6,4))
     end
+    support(item, o.color, 0, 0, 0, h * 0.9, tw * 0.54, 1)
     ribbedDisc(item.static,o.color,0,0,tw*0.6,h,scaled(8,5))
     if o.bloom then smallBloom(item.static,rng,o.flowerColor,0,0,tw*0.4,h+1) end
   end
@@ -2123,10 +2154,11 @@ local function makeGroundCover(rng,o,item,top)
     end
     if top then setHeights(item.static,from,1.5) end
   end
-  -- Ground cover lies on the ground: from above it has no height, so its shadow stays under it.
+  -- Preserve the relief for Scene3D. The flat 2D shadow still sits under the cover.
   if top then
     for _,piece in ipairs(item.static) do
-      for k in ipairs(piece.heights or {}) do piece.heights[k]=0 end
+      piece.relief = piece.heights
+      piece.heights = nil
     end
   end
   item.shadowWidth=o.width*0.45

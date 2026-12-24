@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Added Luau declarations to `polytrees` and an optional `polytrees3d` adapter for Tua.
+  Build static meshes from top-view assets or whole scatter patches and bake side views
+  into reusable billboard images.
+- Added the Maple Island example, native rendering checks, and a Zensical documentation site.
+- Added an MIT license and contribution instructions.
+
 ## 0.3.0
 
 ### Added

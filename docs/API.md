@@ -1,4 +1,10 @@
+---
+icon: lucide/book-open
+---
+
 # PolyTrees API
+
+For the optional 3D adapter, see [Scene3D reference](reference/scene3d.md).
 
 PolyTrees targets LÖVE 11.5 and has no dependencies or image assets. Copy the
 `polytrees` directory to the root of a LÖVE project.

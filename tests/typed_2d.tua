@@ -1,0 +1,20 @@
+local Trees = require("polytrees")
+local renderer = Trees.newRenderer({ windStrength = 2 })
+assert(renderer:getMaterial())
+local tree = Trees.new({ species = "birch", seed = 42 })
+local forest = Trees.scatter({ biome = "forest", width = 600, height = 90, batch = "static" })
+renderer:setTheme("autumn")
+renderer:setSnow(0.15)
+renderer:addImpulse({ x = 100, y = 200, duration = 1 })
+local sheet = Trees.newSheet({ assets = { tree }, renderer = renderer })
+local frames: { Trees.Frame } = sheet.frames
+assert(#frames > 0)
+
+function love.update(dt: number)
+  renderer:update(dt)
+end
+
+function love.draw()
+  renderer:drawScene(forest, { shadows = "soft" })
+  renderer:draw(tree, 320, 420)
+end

@@ -1,0 +1,103 @@
+local Trees = require("polytrees")
+local Nature = require("polytrees3d")
+local island = require("island")
+
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(40) })
+local world = Scene3D.world({ lighting = "daylight" })
+world.sun:setDirection({ x = 0.7, y = -0.85, z = 0.45 })
+world.sun:setColor({ 1, 0.95, 0.87 }, 1.12)
+
+-- One retained mesh for many plants. The terrain and mask use world units.
+local patch = Trees.scatter({
+  view = "top",
+  biome = "meadow",
+  seed = 19,
+  x = -192,
+  y = -144,
+  width = 384,
+  height = 288,
+  detail = 0.55,
+  mask = function(x: number, y: number)
+    return island.inside(x / 32, y / 32)
+  end,
+})
+-- Shrink the understory so the tree trunks stay visible.
+for _, entry in ipairs(patch.entries) do
+  if entry.kind == "grass" or entry.kind == "flower" then
+    entry.scale *= 0.34
+  end
+end
+local meadow = Nature.mesh(patch, { elevation = island.height })
+local maple = Nature.mesh(Trees.newTree({
+  species = "maple",
+  theme = "autumn",
+  view = "top",
+  seed = 17,
+  scale = 1.68,
+  branchLength = 0.52,
+  clumpSize = 0.52,
+  trunkHeight = 50,
+}))
+local pine = Nature.mesh(Trees.newTree({ species = "pine", view = "top", seed = 42 }))
+local ground = island.mesh()
+local function plant(mesh: SceneMeshAsset, x: number, z: number)
+  local asset: SceneModelAsset = { parts = { { mesh = mesh } } }
+  local instance = world:addModel(asset, { position = { x = x, y = island.height(x, z), z = z } })
+  if mesh == ground then
+    instance:setCastShadow(false)
+  end
+end
+plant(ground, 0, 0)
+plant(meadow, 0, 0)
+plant(maple, -1.7, 0.3)
+plant(pine, 2.8, 1.4)
+plant(pine, 1.5, 2.2)
+
+-- Bake a single side view. All the wind-blown tufts share its pixels.
+local grass =
+  Nature.billboard(Trees.newGrass({ seed = 13, color = { 0.82, 0.83, 0.29 } }), { scale = 3 })
+local placements: { SceneBillboardPlacement } = {}
+local rng = love.math.newRandomGenerator(51)
+for i = 1, 560 do
+  local x = rng:random() * 12 - 6
+  local z = rng:random() * 9 - 4.5
+  if island.inside(x, z) then
+    placements[#placements + 1] = {
+      position = { x = x, y = island.height(x, z), z = z },
+      height = 0.16 + rng:random() * 0.24,
+    }
+  end
+end
+local tufts = Scene3D.billboardBatch(grass, placements)
+local wind = { x = 0.35, z = 0.06, waveX = 1.3, waveZ = 0.5, phase = 0 }
+local angle = 0.36
+
+function love.update(dt: number)
+  angle += dt * 0.12
+  wind.phase += dt * 2.5
+end
+
+function love.draw()
+  love.graphics.clear(0.66, 0.87, 0.88)
+  local w, h = love.graphics.getDimensions()
+  camera:setViewport(0, 0, w, h)
+  camera:lookAt({ x = math.sin(angle) * 16.8, y = 7.6, z = -math.cos(angle) * 16.8 }, {
+    x = 0,
+    y = 0.6,
+    z = 0,
+  })
+  world:draw(camera, "solid", function(frame)
+    frame:billboardBatch(tufts, 40, wind)
+  end)
+end
+
+function love.quit()
+  world:release()
+  tufts:release()
+  grass:release()
+  pine:release()
+  maple:release()
+  meadow:release()
+  ground:release()
+  island.release()
+end

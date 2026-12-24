@@ -1,0 +1,72 @@
+-- A low grassy mound with a rocky lip. The same function places the roots.
+local function height(x: number, z: number): number
+  return 0.18 * math.sin(x * 0.85) * math.cos(z) - 0.018 * (x * x + z * z)
+end
+
+local function inside(x: number, z: number): boolean
+  return (x / 5.5) ^ 2 + (z / 4) ^ 2 < 1
+end
+
+local colors = {
+  { 0.60, 0.75, 0.31 },
+  { 0.65, 0.79, 0.34 },
+  { 0.72, 0.81, 0.38 },
+  { 0.92, 0.76, 0.51 },
+  { 0.54, 0.42, 0.36 },
+  { 0.37, 0.34, 0.37 },
+}
+local data = love.image.newImageData(#colors, 1)
+for i, color in ipairs(colors) do
+  data:setPixel(i - 1, 0, color[1], color[2], color[3], 1)
+end
+local palette = love.graphics.newImage(data)
+palette:setFilter("nearest", "nearest")
+data:release()
+
+local function mesh(): SceneMeshAsset
+  local rng = love.math.newRandomGenerator(2)
+  local vertices: { SceneMeshVertex } = {}
+  local indices: { number } = {}
+  local function triangle(a: ScenePoint, b: ScenePoint, c: ScenePoint, color: number)
+    for _, p in ipairs({ a, b, c }) do
+      table.insert(vertices, {
+        position = p,
+        normal = { x = 0, y = 1, z = 0 },
+        u = (color - 0.5) / #colors,
+        v = 0.5,
+      })
+      table.insert(indices, #vertices)
+    end
+  end
+  local previous: { ScenePoint } = {}
+  local count = 42
+  for ring = 0, 12 do
+    local points: { ScenePoint } = {}
+    for i = 1, count do
+      local angle = i * math.pi * 2 / count
+      local radius = ring / 10 * (0.96 + rng:random() * 0.08)
+      local x = math.cos(angle) * 6 * radius
+      local z = math.sin(angle) * 4.5 * radius
+      local y = height(x, z) - math.max(0, ring - 10) * 0.5
+      points[i] = { x = x, y = y, z = z }
+    end
+    if ring > 0 then
+      for i = 1, count do
+        local j = i % count + 1
+        local low = if ring <= 10 then 1 else ring - 7
+        local high = if ring <= 10 then 3 else low + 1
+        triangle(previous[i], points[j], points[i], rng:random(low, high))
+        if ring > 1 then
+          triangle(previous[i], previous[j], points[j], rng:random(low, high))
+        end
+      end
+    end
+    previous = points
+  end
+  return Scene3D.indexedMesh(palette, vertices, indices, true)
+end
+
+local function release()
+  palette:release()
+end
+return { height = height, inside = inside, mesh = mesh, release = release }
