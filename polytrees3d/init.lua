@@ -2,6 +2,7 @@ local Scene3D = require("tuascene3d")
 local Trees = require("polytrees")
 local Geometry = require("polytrees3d.geometry")
 
+local Native = require("polytrees3d.native")
 local Nature = {}
 local format = {
   {"VertexPosition", "float", 3},
@@ -9,8 +10,8 @@ local format = {
   {"VertexNormal", "float", 3},
 }
 
-function Nature.mesh(source, options)
-  local rows, extent, colors, width, height = Geometry.build(source, options)
+local function upload(rows, extent, colors, width, height)
+  if not rows then return nil end
   local pixels = love.image.newImageData(width, height)
   for i, color in ipairs(colors) do
     pixels:setPixel((i - 1) % width, math.floor((i - 1) / width), color[1], color[2], color[3], 1)
@@ -23,6 +24,36 @@ function Nature.mesh(source, options)
   -- LÖVE retains the texture until Scene3D releases the mesh.
   palette:release()
   return Scene3D.adoptMesh(buffer, extent)
+end
+
+function Nature.mesh(source, options)
+  return upload(Geometry.build(source, options))
+end
+
+local function constructor(kind)
+  return function(options)
+    return upload(Native.build(kind, options))
+  end
+end
+
+Nature.newTree = constructor("tree")
+Nature.newBush = constructor("bush")
+Nature.newRock = constructor("rock")
+Nature.newMineral = constructor("mineral")
+Nature.newFlower = constructor("flower")
+Nature.newGrass = constructor("grass")
+Nature.newFern = constructor("fern")
+Nature.newMushroom = constructor("mushroom")
+Nature.newLog = constructor("log")
+Nature.newCactus = constructor("cactus")
+Nature.newGroundCover = constructor("groundcover")
+
+function Nature.batch(placements)
+  return upload(Native.batch(placements))
+end
+
+function Nature.scatter(options)
+  return upload(Native.scatter(options))
 end
 
 -- Bake once, centered on the root, with transparent pixels outside the silhouette.

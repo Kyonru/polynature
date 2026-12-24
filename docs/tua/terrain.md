@@ -4,50 +4,44 @@ icon: lucide/mountain
 
 # Scatter on terrain
 
-Use one mesh for a compact patch of scenery. The generator picks the plants and
-spacing in pixels. The adapter samples the ground once per entry in world units.
+Build a compact patch directly in world units. The mask keeps a path clear of roots.
+The elevation function places each accepted root on the ground.
 
 ```lua
-local Trees = require("polytrees")
 local Nature = require("polytrees3d")
-
-local patch = Trees.scatter({
+local world = Scene3D.world({ lighting = "daylight" })
+local forest = Nature.scatter({
   biome = "forest",
-  view = "top",
-  width = 384,
-  height = 256,
+  width = 12,
+  depth = 8,
   seed = 19,
   detail = 0.5,
-  mask = function(x: number, y: number)
-    return math.abs(x - 192) > 24
+  mask = function(x: number, z: number)
+    return math.abs(x - 6) > 0.75
+  end,
+  elevation = function(x: number, z: number)
+    return 0.4 * math.sin(x) * math.cos(z)
   end,
 })
 
-local function elevation(x: number, z: number): number
-  return 0.4 * math.sin(x) * math.cos(z)
+if forest then
+  local model: SceneModelAsset = { parts = { { mesh = forest } } }
+  world:addModel(model, { position = { x = 0, y = 0, z = 0 } })
 end
-
-local mesh = Nature.mesh(patch, { pixelsPerUnit = 32, elevation = elevation })
 ```
 
-This covers 12 by 8 units. The mask leaves a 1.5-unit strip free of roots.
-Plants can still overhang the path. Use the mesh with [the same pose and draw
-callback as a single tree](meshes.md#a-complete-scene).
+This covers 12 by 8 units and leaves a path 1.5 units wide. Branches can still
+overhang the path. If the mask rejects every candidate, `forest` is `nil`.
+Draw the world as in [the complete scene](meshes.md#a-complete-scene).
+Release the world, then call `forest:release()` if the patch exists.
 
 ## Match an existing heightfield
 
-If your game already has a Scene3D heightfield, sample `field:surface(x, z)`
-and return its first result. Place the patch at the origin when the scatter coordinates
-are already absolute. For a translated patch, add the pose's horizontal offset before
-sampling and subtract its vertical offset from the returned height.
+For a Scene3D heightfield, call `field:surface(x, z)` and return its first result.
+The adapter samples elevation once per accepted placement. Coordinates are local
+to the patch. If you translate the patch, add its horizontal offset before sampling
+and subtract its vertical offset from the returned height.
 
-| Input | Units | When applied |
-| --- | --- | --- |
-| Scatter `x`, `y`, `width`, `height`, mask, spacing | Generator pixels | Before choosing entries |
-| Entry `scale` and asset `scale` | Multipliers | Applied to the shape around its root |
-| `elevation(x, z)` | Local world units | Once for each root at construction |
-| Mesh pose | World units and radians | When placing the finished patch |
-
-A mask can reject every candidate. Check `#patch.entries > 0` before building that patch.
-Skip 2D batching when you only need a mesh. See [performance](../reference/performance.md)
-for guidance on splitting a large area.
+Use `Nature.batch` for hand-placed objects along the path. For a large area,
+[split the ground into patches](../reference/performance.md) so the camera can cull
+each one separately.

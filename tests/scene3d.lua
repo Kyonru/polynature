@@ -51,6 +51,7 @@ local function checkFamily(new, options)
 end
 
 function love.load()
+  require("native_checks")(rejected)
   for _, species in ipairs(Trees.species) do
     checkFamily(Trees.new, {species = species, seed = 9, detail = 0.5})
   end

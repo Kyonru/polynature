@@ -12,7 +12,8 @@ folders in your project. You can keep using the same modules from plain Lua.
 ![A rotating island of mesh trees with swaying grass billboards](../island.png)
 
 From the root of Polynature, run `make run` with Tua, Make and LÖVE 11.5 installed.
-The camera orbits the meadow automatically. Watch the maple change silhouette as you
+The camera orbits the meadow automatically. The demo builds one maple with
+`Nature.newTree`, two pines with `Nature.batch`, and the meadow with `Nature.scatter`. Watch the maple change silhouette as you
 move around it. The grass turns with the camera and sways in the wind.
 
 On macOS, use `make run LOVE=/Applications/love.app/Contents/MacOS/love` if LÖVE is

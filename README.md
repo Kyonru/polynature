@@ -2,7 +2,8 @@
 
 Generate low-poly trees, flowers, grass, rocks and minerals from a seed. Draw them in
 **LÖVE 11.5** or turn them into **3D meshes and billboards** with [Tua](https://github.com/Kyonru/tua).
-The Lua module is called `polytrees`. All geometry and colors come from code.
+Use `polytrees` for 2D drawing and `polytrees3d` for native low-poly geometry in world units.
+All geometry and colors come from code.
 
 ![Maple Island rendered in Tua with a seeded meadow, autumn maple and grass billboards](docs/island.png)
 
@@ -48,11 +49,15 @@ Generate assets once, then reuse them at different positions.
 local Trees = require("polytrees")
 local Nature = require("polytrees3d")
 
-local oak = Nature.mesh(Trees.newTree({ species = "oak", seed = 42, view = "top" }))
+local pine = Nature.newTree({ species = "pine", seed = 42, height = 3 })
 local grass = Nature.billboard(Trees.newGrass({ seed = 23 }))
 ```
 
-Use the [complete 3D example](examples/tua/src/main.tua) to see how the camera, terrain,
+Use `Nature.batch` to combine placements in one mesh or `Nature.scatter` to plant a
+seeded biome on uneven terrain. The [mesh guide](docs/tua/meshes.md) compares native
+trees with meshes converted from existing 2D artwork.
+
+Open the [complete 3D example](examples/tua/src/main.tua) to see how the camera, terrain,
 lighting, billboard batch and cleanup fit together.
 
 ## Documentation

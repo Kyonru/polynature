@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Generate all eleven families directly in world units with `polytrees3d`. The native
+  pine follows the proportions and tier rotation of Tua's island. Build a static
+  batch or scatter whole biomes without generating 2D artwork first.
+
 - Added Luau declarations to `polytrees` and an optional `polytrees3d` adapter for Tua.
   Build static meshes from top-view assets or whole scatter patches and bake side views
   into reusable billboard images.

@@ -62,13 +62,21 @@ def check_guides(project, tua):
         page = (ROOT / "docs/tua" / (name + ".md")).read_text()
         return re.findall(r"```lua\n(.*?)```", page, flags=re.S)
 
-    (src / "main.tua").write_text(blocks("meshes")[0])
+    scene, grove, converted = blocks("meshes")
+    (src / "main.tua").write_text(scene)
+    (src / "grove.tua").write_text(grove)
+    (src / "converted.tua").write_text(converted)
     (src / "terrain.tua").write_text(blocks("terrain")[0])
     cards = blocks("billboards")
     imports = 'local Trees = require("polytrees")\nlocal Nature = require("polytrees3d")\n'
-    (src / "cards.tua").write_text(imports + "\n".join(cards))
+    with_cards = scene.replace("local world =", cards[0] + cards[2] + "local world =")
+    (src / "cards.tua").write_text(with_cards.replace('world:draw(camera, "solid")', cards[1]))
     run([tua, "check"], project)
     for bad in [
+        'newTree({species = "pear"})',
+        'newRock({height = "small"})',
+        'batch({{kind = "pine", position = {x = 0, y = 0, z = 0}}})',
+        'scatter({width = 1, height = 1})',
         'mesh(Trees.new(), {pixelsPerUnit = "large"})',
         'billboard(Trees.scatter({width = 100, height = 100}))',
     ]:
@@ -105,12 +113,13 @@ def main():
             (game / "main.lua").rename(game / "demo.lua")
             shutil.copyfile(ROOT / "tests/capture.lua", game / "main.lua")
             run([args.love, str(game)], ROOT)
-            for name in ("island.png", "orbit.png"):
+            for name in ("island.png", "orbit.png", "pines.png"):
                 shutil.copyfile(game / name, ROOT / "docs" / name)
         else:
             check_declarations()
             check_guides(root / "guides", args.tua)
             check_2d(root / "flat", args.tua, args.love)
+            shutil.copyfile(ROOT / "tests/native.lua", game / "native_checks.lua")
             shutil.copyfile(ROOT / "tests/scene3d.lua", game / "main.lua")
             run([args.love, str(game)], ROOT)
 

@@ -149,7 +149,7 @@ end
 -- biome's own); `detail`; `avoid`, a list of {x =, y =, radius =} circles to keep clear, such as
 -- paths; `mask`, a function(x, y) returning false where nothing may grow; and `variants` (12), how
 -- many different assets each entry builds before reusing them, or false for every one different.
-function Scatter.new(options)
+function Scatter.place(options)
   options = options or {}
   local biome = options.biome or "forest"
   local name = "custom"
@@ -257,6 +257,12 @@ function Scatter.new(options)
     end
   end
 
+  return placed, random, name, theme, view, variants
+end
+
+function Scatter.new(options)
+  local placed, random, name, theme, view, variants = Scatter.place(options)
+  local x, y, width, height = options.x or 0, options.y or 0, options.width, options.height
   -- Each entry builds up to `variants` assets and then reuses them at other places and scales, so a
   -- meadow of hundreds of flowers builds a dozen. A random wind phase per place keeps copies from
   -- swaying together.

@@ -10,16 +10,24 @@ mesh is a better choice for an overhead camera or a close inspection.
 
 ## One plant
 
-Add this after the imports in [the mesh example](meshes.md). Choose the texture
+Add this after importing `Nature` in [the mesh example](meshes.md). Choose the texture
 resolution with `scale` and the on-screen plant's world size with `height`.
 
 ```lua
+local Trees = require("polytrees")
 local flower = Trees.newFlower({ style = "daisy", seed = 8 })
 local image = Nature.billboard(flower, { scale = 2 })
 local feet = { x = 1, y = 0, z = 0 }
 ```
 
-Inside the solid draw callback, submit `frame:billboard(image, feet, { height = 0.65, facing = "upright" })`.
+Replace the draw call inside `love.draw` with the following.
+
+```lua
+world:draw(camera, "solid", function(frame: SceneFrame)
+  frame:billboard(image, feet, { height = 0.65, facing = "upright" })
+end)
+```
+
 Release the image after its final draw.
 
 ## A field with wind

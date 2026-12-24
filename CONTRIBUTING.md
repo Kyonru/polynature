@@ -15,7 +15,7 @@ On macOS you can pass `LOVE=/Applications/love.app/Contents/MacOS/love` to Make.
 | `make prepare` | Copy both local packages into the example for editor use |
 | `make run` | Format-check, type-check, build and open the Tua demo |
 | `make test-tua` | Check 2D packaging, invalid inputs, mesh geometry and billboard rendering with Python 3, Tua and LÖVE |
-| `make capture` | Regenerate the two 3D screenshots with the compiled game |
+| `make capture` | Regenerate the 3D screenshots with the compiled game |
 | `make docs` | Build the Zensical site locally |
 
 Edit the root `polytrees/` and `polytrees3d/` directories. The copies under
